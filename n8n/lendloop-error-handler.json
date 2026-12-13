@@ -1,0 +1,117 @@
+{
+  "id": "LendLoopError01",
+  "name": "LendLoop — error handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d3c3e9f4-0001-4a03-9c03-000000000001",
+      "name": "Error trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn any workflow failure into one incident row Convex can dedupe on.\nconst err = $input.first().json;\nconst executionId = err.execution && err.execution.id ? String(err.execution.id) : null;\nconst workflow = (err.workflow && err.workflow.name) || err.workflowName || 'unknown-workflow';\nconst rawMessage = (err.execution && err.execution.error && err.execution.error.message) || err.error || 'workflow failed';\nreturn [{ json: {\n  workflow,\n  eventId: executionId ? 'exec_' + executionId : null,\n  message: String(rawMessage).slice(0, 300),\n} }];"
+      },
+      "id": "d3c3e9f4-0002-4a03-9c03-000000000002",
+      "name": "Format incident",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Separate secret use, same canonical form: timestamp + \".\" + raw body.\nconst crypto = require('crypto');\nconst input = $input.first().json;\nconst eventId = input.eventId || crypto.randomBytes(16).toString('hex');\nconst body = JSON.stringify({ workflow: input.workflow, message: input.message, eventId });\nconst timestamp = Math.floor(Date.now() / 1000).toString();\nconst signature = crypto.createHmac('sha256', $env.LENDLOOP_INBOUND_SECRET).update(timestamp + '.' + body).digest('hex');\nconst base = ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '');\nreturn [{ json: {\n  url: base + '/automation/incidents',\n  body,\n  headers: {\n    'x-lendloop-timestamp': timestamp,\n    'x-lendloop-event-id': eventId,\n    'x-lendloop-signature': 'v1=' + signature,\n  },\n} }];"
+      },
+      "id": "d3c3e9f4-0003-4a03-9c03-000000000003",
+      "name": "Sign incident",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.headers['x-lendloop-timestamp'] }}"
+            },
+            {
+              "name": "x-lendloop-event-id",
+              "value": "={{ $json.headers['x-lendloop-event-id'] }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.headers['x-lendloop-signature'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d3c3e9f4-0004-4a03-9c03-000000000004",
+      "name": "Post incident",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 300]
+    }
+  ],
+  "connections": {
+    "Error trigger": {
+      "main": [
+        [
+          {
+            "node": "Format incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format incident": {
+      "main": [
+        [
+          {
+            "node": "Sign incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign incident": {
+      "main": [
+        [
+          {
+            "node": "Post incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

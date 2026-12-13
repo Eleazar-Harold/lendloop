@@ -1,0 +1,334 @@
+{
+  "id": "LendLoopNotify01",
+  "name": "LendLoop — notify on loan events",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop/notify",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "b1a1c7d2-0001-4a01-9c01-000000000001",
+      "name": "Webhook — Convex event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-220, 300],
+      "webhookId": "lendloop-notify"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify HMAC before doing any work. Canonical string is timestamp + \".\" + raw body.\nconst crypto = require('crypto');\nconst item = $input.first().json;\nconst headers = item.headers ?? {};\nconst raw = typeof item.body === 'string' ? item.body : JSON.stringify(item.body ?? '');\nconst signature = String(headers['x-lendloop-signature'] ?? '').replace(/^v1=/, '');\nconst timestamp = String(headers['x-lendloop-timestamp'] ?? '');\nconst headerEventId = String(headers['x-lendloop-event-id'] ?? '');\nconst secret = $env.LENDLOOP_INBOUND_SECRET;\nconst reasons = [];\nif (!secret) reasons.push('no_secret');\nif (!headerEventId) reasons.push('no_event_id');\nif (!/^\\d{1,12}$/.test(timestamp)) reasons.push('bad_timestamp');\nelse if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) reasons.push('stale');\nif (!/^[0-9a-f]{64}$/i.test(signature)) reasons.push('bad_signature_format');\nlet valid = reasons.length === 0;\nif (valid) {\n  const expected = crypto.createHmac('sha256', secret).update(timestamp + '.' + raw).digest('hex');\n  const a = Buffer.from(expected, 'hex');\n  const b = Buffer.from(signature, 'hex');\n  valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n  if (!valid) reasons.push('bad_signature');\n}\nlet payload = {};\ntry {\n  payload = JSON.parse(raw);\n} catch {\n  reasons.push('bad_json');\n  valid = false;\n}\nfor (const field of ['eventId', 'loanId', 'type']) {\n  if (!payload[field]) { reasons.push('missing_' + field); valid = false; }\n}\nreturn [{ json: { valid, reason: reasons.join(','), eventId: headerEventId, rawBody: raw, payload } }];"
+      },
+      "id": "b1a1c7d2-0002-4a01-9c01-000000000002",
+      "name": "Verify HMAC",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid-1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a1c7d2-0003-4a01-9c01-000000000003",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.reason || 'unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "b1a1c7d2-0004-4a01-9c01-000000000004",
+      "name": "Reject 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 460]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One message shape for every event type; the payload never leaves this node unsummarised.\nconst { payload, eventId } = $input.first().json;\nconst type = payload.type;\nconst channel = $env.NOTIFY_CHANNEL || 'log';\nconst summaries = {\n  'loan.requested': (p) => `${p.actorDisplayName} requested ${p.toolName} for ${p.startDate} to ${p.endDate}`,\n  'loan.approved': (p) => `Your request for ${p.toolName} was approved by ${p.actorDisplayName}`,\n  'loan.declined': (p) => `Your request for ${p.toolName} was declined by ${p.actorDisplayName}`,\n  'loan.returned': (p) => `${p.actorDisplayName} marked ${p.toolName} as returned`,\n  'loan.cancelled': (p) => `${p.actorDisplayName} cancelled the loan of ${p.toolName}`,\n};\nconst subjects = {\n  'loan.requested': 'A neighbour wants to borrow your tool',\n  'loan.approved': 'Your loan request was approved',\n  'loan.declined': 'Your loan request was declined',\n  'loan.returned': 'A loan was marked returned',\n  'loan.cancelled': 'A loan was cancelled',\n};\nconst summary = (summaries[type] || (() => `LendLoop event ${type}`))(payload);\nreturn [{ json: {\n  eventId: payload.eventId || eventId,\n  loanId: payload.loanId,\n  type,\n  channel,\n  subject: subjects[type] || 'LendLoop notification',\n  summary,\n  recipientEmail: payload.recipientEmail,\n  recipientDisplayName: payload.recipientDisplayName,\n  toolName: payload.toolName,\n  startDate: payload.startDate,\n  endDate: payload.endDate,\n} }];"
+      },
+      "id": "b1a1c7d2-0005-4a01-9c01-000000000005",
+      "name": "Compose notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "email-1",
+              "leftValue": "={{ $json.channel }}",
+              "rightValue": "email",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a1c7d2-0006-4a01-9c01-000000000006",
+      "name": "Channel is email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [800, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.NOTIFY_FROM }}",
+        "toEmail": "={{ $json.recipientEmail }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "Hi {{ $json.recipientDisplayName }},\n\n{{ $json.summary }}.\n\n— LendLoop, your neighbourhood tool board",
+        "options": {}
+      },
+      "id": "b1a1c7d2-0007-4a01-9c01-000000000007",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1080, 200],
+      "credentials": {
+        "smtp": {
+          "id": "lendloop-smtp",
+          "name": "LendLoop SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// NOTIFY_CHANNEL=log keeps the demo self-contained: the message is recorded, not sent.\nconst item = $input.first().json;\nconsole.log(JSON.stringify({ event: 'notify.log', eventId: item.eventId, type: item.type, summary: item.summary }));\nreturn [{ json: item }];"
+      },
+      "id": "b1a1c7d2-0008-4a01-9c01-000000000008",
+      "name": "Log notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sign the write-back over the exact body string that is POSTed.\nconst crypto = require('crypto');\nconst input = $input.first().json;\nconst body = JSON.stringify({ eventId: input.eventId, loanId: input.loanId, channel: input.channel, summary: input.summary });\nconst timestamp = Math.floor(Date.now() / 1000).toString();\nconst signature = crypto.createHmac('sha256', $env.LENDLOOP_INBOUND_SECRET).update(timestamp + '.' + body).digest('hex');\nreturn [{ json: {\n  url: ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '') + '/automation/notifications',\n  body,\n  headers: {\n    'x-lendloop-timestamp': timestamp,\n    'x-lendloop-event-id': input.eventId,\n    'x-lendloop-signature': 'v1=' + signature,\n  },\n} }];"
+      },
+      "id": "b1a1c7d2-0009-4a01-9c01-000000000009",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1360, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.headers['x-lendloop-timestamp'] }}"
+            },
+            {
+              "name": "x-lendloop-event-id",
+              "value": "={{ $json.headers['x-lendloop-event-id'] }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.headers['x-lendloop-signature'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "b1a1c7d2-0010-4a01-9c01-000000000010",
+      "name": "Write back to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, eventId: $json.eventId ?? null }) }}",
+        "options": {}
+      },
+      "id": "b1a1c7d2-0011-4a01-9c01-000000000011",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1920, 300]
+    }
+  ],
+  "connections": {
+    "Webhook — Convex event": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Compose notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose notification": {
+      "main": [
+        [
+          {
+            "node": "Channel is email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Channel is email?": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log notification": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "Write back to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write back to Convex": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoopError01",
+    "timezone": "UTC"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

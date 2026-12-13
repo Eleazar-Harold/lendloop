@@ -1,0 +1,7 @@
+{
+  "secret": "lendloop_test_secret_do_not_use_0001",
+  "timestamp": "1733904000",
+  "rawBody": "{\"eventId\":\"evt_test_001\",\"type\":\"loan.requested\",\"loanId\":\"jd7abc123\",\"toolName\":\"Bosch hammer drill\"}",
+  "signature": "c72bf0bdd28859f8bddcf947a4ba24270cea7ef233af2e2997fcf5f96e095435",
+  "note": "Pinned test secret; the signature is recomputed by scripts/hmac-parity.mjs. Never reuse this secret."
+}
