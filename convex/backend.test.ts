@@ -86,6 +86,18 @@ async function errorCode(promise: Promise<unknown>): Promise<string | undefined>
   return (error as { data?: { code?: string } })?.data?.code;
 }
 
+/** One board page, asked for the way the client hook asks. */
+async function boardPage(
+  test: ReturnType<typeof make>,
+  extra: { category?: "power_tools" } = {},
+) {
+  const result = await test.query(api.tools.listPublic, {
+    ...extra,
+    paginationOpts: { numItems: 50, cursor: null },
+  });
+  return result.page;
+}
+
 beforeEach(async () => {
   process.env.LENDLOOP_INBOUND_SECRET ??= "inbound-test-secret";
   delete process.env.N8N_WEBHOOK_URL;
@@ -152,7 +164,7 @@ describe("tools.listPublic is a narrow projection", () => {
   test("it returns no owner, email or clerk fields", async () => {
     await seedUsers(t);
     await createTool(andre, "Andre's mixer");
-    const rows = await t.query(api.tools.listPublic, {});
+    const rows = await boardPage(t);
     expect(rows).toHaveLength(1);
     expect(Object.keys(rows[0]).sort()).toEqual([
       "availableNow",
@@ -171,7 +183,7 @@ describe("tools.listPublic is a narrow projection", () => {
     await seedUsers(t);
     const toolId = await createTool(andre, "Andre's saw");
     await t.withIdentity(andre).mutation(api.tools.remove, { toolId });
-    await expect(t.query(api.tools.listPublic, {})).resolves.toHaveLength(0);
+    await expect(boardPage(t)).resolves.toHaveLength(0);
   });
 });
 
@@ -649,7 +661,7 @@ describe("availability is derived from open loans", () => {
       decision: "approve",
     });
 
-    const [row] = await t.query(api.tools.listPublic, {});
+    const [row] = await boardPage(t);
     expect(row.availableNow).toBe(false);
     expect(row.busyUntil).toBe(utc(2));
 
@@ -671,7 +683,7 @@ describe("availability is derived from open loans", () => {
       decision: "approve",
     });
 
-    const board = await t.query(api.tools.listPublic, {});
+    const board = await boardPage(t);
     const busyRow = board.find((row) => row.name === "Busy ladder");
     const freeRow = board.find((row) => row.name === "Free ladder");
     expect(busyRow?.availableNow).toBe(false);
@@ -695,7 +707,7 @@ describe("availability is derived from open loans", () => {
       }),
     );
 
-    const [row] = await t.query(api.tools.listPublic, {});
+    const [row] = await boardPage(t);
     expect(row.availableNow).toBe(true);
     expect(row.busyUntil).toBeNull();
   });
@@ -733,7 +745,7 @@ describe("availability is derived from open loans", () => {
       await loan(target, utc(-1), utc(2));
     });
 
-    const board = await t.query(api.tools.listPublic, {});
+    const board = await boardPage(t);
     const row = board.find((entry) => entry.name === "Target shelter");
     expect(row?.availableNow).toBe(false);
     expect(row?.busyUntil).toBe(utc(2));
@@ -892,7 +904,7 @@ describe("abuse and recovery guards", () => {
     expect(sixth).toBe("LIMIT_REACHED");
   });
 
-  test("the public board is capped so availability cannot scan forever", async () => {
+  test("the public board pages instead of returning everything", async () => {
     const users = await seedUsers(t);
     await t.run(async (ctx) => {
       const now = Date.now();
@@ -902,14 +914,52 @@ describe("abuse and recovery guards", () => {
           name: `Bulk tool ${i}`,
           category: "other",
           condition: "good",
-          description: "Seeded to prove the board is bounded.",
+          description: "Seeded to prove the board pages.",
           status: "active",
           createdAt: now,
         });
       }
     });
-    const board = await t.query(api.tools.listPublic, {});
-    expect(board).toHaveLength(50);
+
+    const first = await t.query(api.tools.listPublic, {
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+    expect(first.page).toHaveLength(50);
+    expect(first.isDone).toBe(false);
+
+    const second = await t.query(api.tools.listPublic, {
+      paginationOpts: { numItems: 50, cursor: first.continueCursor },
+    });
+    expect(second.page).toHaveLength(1);
+    expect(second.isDone).toBe(true);
+  });
+
+  test("admin lists page too", async () => {
+    await seedUsers(t);
+    const toolId = await createTool(andre, "Paged drill");
+    for (let day = 1; day <= 3; day++) {
+      await t.withIdentity(maya).mutation(api.loans.request, {
+        toolId,
+        startDate: utc(day),
+        endDate: utc(day),
+      });
+    }
+
+    const firstLoans = await t
+      .withIdentity(admin)
+      .query(api.admin.listAllLoans, {
+        paginationOpts: { numItems: 2, cursor: null },
+      });
+    expect(firstLoans.page).toHaveLength(2);
+    expect(firstLoans.isDone).toBe(false);
+
+    const firstUsers = await t
+      .withIdentity(admin)
+      .query(api.admin.listUsers, {
+        paginationOpts: { numItems: 3, cursor: null },
+      });
+    expect(firstUsers.page).toHaveLength(3);
+    expect(firstUsers.isDone).toBe(false);
   });
 
   test("an admin can requeue a dead letter once", async () => {

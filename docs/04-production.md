@@ -26,12 +26,12 @@ honest gap between that and serving real people.
    groups by tool in memory — so a whole board page costs two queries instead of
    two per listing. Past 1000 open bookings per status the scan truncates and
    each listing on the page falls back to its own point query, which is correct
-   but linear again. The next step is `take()`-style pagination plus a
-   day-bucketed table if open bookings pass that mark.
-2. **The board is capped, not paginated.** `listPublic` returns 50 listings. A
-   cursor (`paginationOpts` + `loans.by_status_and_category` continuation) should
-   replace the cap, and `admin.listAllLoans`/`listUsers` also collect every row
-   without a date range.
+   but linear again. The next step is a day-bucketed table if open bookings pass
+   that mark.
+2. **The admin loan list has no date filter.** The board and both admin lists are
+   cursor-paginated, so no read returns an unbounded set, but a moderator looking
+   at one month still pages through everything with `paginationOpts`. Add a date
+   range to `listAllLoans` when the console meets a real year of data.
 3. **No rate limiting.** Convex mutations and the public board can be hammered.
    Put rate limits at the edge or in a Convex component; a borrower is capped at
    five open requests, but raw request volume is not.

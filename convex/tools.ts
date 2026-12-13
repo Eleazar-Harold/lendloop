@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "./_generated/server.js";
 import { requireActor } from "./lib/auth.js";
 import { assertAllowed, fail } from "./lib/errors.js";
@@ -25,7 +26,6 @@ export const conditionValidator = v.union(
 const NAME_MIN = 3;
 const NAME_MAX = 80;
 const DESCRIPTION_MAX = 500;
-const BOARD_LIMIT = 50;
 
 function cleanName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, " ");
@@ -45,35 +45,40 @@ function cleanDescription(raw: string): string {
 
 /** Public projection: no ownerId, no email, no Clerk identifiers. */
 export const listPublic = query({
-  args: { category: v.optional(categoryValidator) },
-  handler: async (ctx, { category }) => {
+  args: {
+    category: v.optional(categoryValidator),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, { category, paginationOpts }) => {
     const today = utcToday();
-    // Bounded response until the board has pagination.
-    const tools = category
+    const page = category
       ? await ctx.db
           .query("tools")
           .withIndex("by_status_and_category", (q) =>
             q.eq("status", "active").eq("category", category),
           )
-          .take(BOARD_LIMIT)
+          .paginate(paginationOpts)
       : await ctx.db
           .query("tools")
           .withIndex("by_status_and_category", (q) => q.eq("status", "active"))
-          .take(BOARD_LIMIT);
+          .paginate(paginationOpts);
 
     const availability = await availabilityByTool(
       ctx,
-      tools.map((tool) => tool._id),
+      page.page.map((tool) => tool._id),
       today,
     );
-    return tools.map((tool) => ({
-      id: tool._id,
-      name: tool.name,
-      category: tool.category,
-      condition: tool.condition,
-      description: tool.description,
-      ...availability[tool._id],
-    }));
+    return {
+      ...page,
+      page: page.page.map((tool) => ({
+        id: tool._id,
+        name: tool.name,
+        category: tool.category,
+        condition: tool.condition,
+        description: tool.description,
+        ...availability[tool._id],
+      })),
+    };
   },
 });
 

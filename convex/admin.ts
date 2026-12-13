@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "./_generated/server.js";
 import { internal } from "./_generated/api.js";
 import { requireAdmin } from "./lib/auth.js";
@@ -17,19 +18,20 @@ export const listAllLoans = query({
         v.literal("cancelled"),
       ),
     ),
+    paginationOpts: paginationOptsValidator,
   },
-  handler: async (ctx, { status }) => {
+  handler: async (ctx, { status, paginationOpts }) => {
     const actor = await requireAdmin(ctx);
     assertAllowed(decide(actor, "admin.viewAllLoans", { kind: "none" }));
-    const loans = status
+    const page = status
       ? await ctx.db
           .query("loans")
           .withIndex("by_status_and_end", (q) => q.eq("status", status))
-          .collect()
-      : await ctx.db.query("loans").collect();
+          .paginate(paginationOpts)
+      : await ctx.db.query("loans").paginate(paginationOpts);
 
-    return Promise.all(
-      loans.map(async (loan) => {
+    const rows = await Promise.all(
+      page.page.map(async (loan) => {
         const [tool, owner, borrower] = await Promise.all([
           ctx.db.get(loan.toolId),
           ctx.db.get(loan.ownerId),
@@ -48,6 +50,7 @@ export const listAllLoans = query({
         };
       }),
     );
+    return { ...page, page: rows };
   },
 });
 
@@ -131,18 +134,21 @@ export const setTrusted = mutation({
 });
 
 export const listUsers = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
     const actor = await requireAdmin(ctx);
     assertAllowed(decide(actor, "admin.viewAllLoans", { kind: "none" }));
-    const users = await ctx.db.query("users").collect();
-    return users.map((user) => ({
-      userId: user._id,
-      displayName: user.displayName,
-      email: user.email,
-      role: user.role,
-      trustedLender: user.trustedLender,
-    }));
+    const page = await ctx.db.query("users").paginate(paginationOpts);
+    return {
+      ...page,
+      page: page.page.map((user) => ({
+        userId: user._id,
+        displayName: user.displayName,
+        email: user.email,
+        role: user.role,
+        trustedLender: user.trustedLender,
+      })),
+    };
   },
 });
 

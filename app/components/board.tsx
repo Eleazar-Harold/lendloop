@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { categoryLabel, shortDate } from "../lib/format";
 import { RequestControl } from "./request-control";
+
+const PAGE_SIZE = 24;
 
 const CATEGORIES = [
   "power_tools",
@@ -40,9 +42,14 @@ function Availability({
 
 export function Board({ authMode }: { authMode: "clerk" | "none" }) {
   const [category, setCategory] = useState<Category | undefined>(undefined);
-  const tools = useQuery(
+  const {
+    results: tools,
+    status,
+    loadMore,
+  } = usePaginatedQuery(
     api.tools.listPublic,
     category ? { category } : {},
+    { initialNumItems: PAGE_SIZE },
   );
 
   return (
@@ -69,7 +76,7 @@ export function Board({ authMode }: { authMode: "clerk" | "none" }) {
         ))}
       </div>
 
-      {tools === undefined ? (
+      {status === "LoadingFirstPage" ? (
         <div className="grid" aria-busy="true">
           {[0, 1, 2].map((key) => (
             <div className="card" key={key}>
@@ -118,6 +125,19 @@ export function Board({ authMode }: { authMode: "clerk" | "none" }) {
           ))}
         </div>
       )}
+
+      {status === "CanLoadMore" || status === "LoadingMore" ? (
+        <div style={{ display: "flex", justifyContent: "center", marginTop: "1rem" }}>
+          <button
+            className="btn"
+            type="button"
+            disabled={status === "LoadingMore"}
+            onClick={() => loadMore(PAGE_SIZE)}
+          >
+            {status === "LoadingMore" ? "Loading…" : "Load more listings"}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { errorMessage, range } from "../lib/format";
+
+const PAGE_SIZE = 25;
 
 const STATUSES = [
   "pending",
@@ -21,13 +23,15 @@ export function AdminConsole() {
   const [status, setStatus] = useState<(typeof STATUSES)[number] | undefined>();
   const [error, setError] = useState<string | null>(null);
 
-  const loans = useQuery(
+  const loans = usePaginatedQuery(
     api.admin.listAllLoans,
     me?.role === "admin" ? (status ? { status } : {}) : "skip",
+    { initialNumItems: PAGE_SIZE },
   );
-  const users = useQuery(
+  const users = usePaginatedQuery(
     api.admin.listUsers,
     me?.role === "admin" ? {} : "skip",
+    { initialNumItems: PAGE_SIZE },
   );
 
   if (me === undefined) {
@@ -77,9 +81,9 @@ export function AdminConsole() {
           </select>
         </div>
 
-        {loans === undefined ? (
+        {loans.status === "LoadingFirstPage" ? (
           <div className="skeleton" style={{ width: "60%" }} />
-        ) : loans.length === 0 ? (
+        ) : loans.results.length === 0 ? (
           <p className="small muted">No loans match this filter.</p>
         ) : (
           <table className="table">
@@ -93,7 +97,7 @@ export function AdminConsole() {
               </tr>
             </thead>
             <tbody>
-              {loans.map((loan) => (
+              {loans.results.map((loan) => (
                 <tr key={loan.loanId}>
                   <td>{loan.toolName}</td>
                   <td>{range(loan.startDate, loan.endDate)}</td>
@@ -133,11 +137,23 @@ export function AdminConsole() {
             </tbody>
           </table>
         )}
+        {loans.status === "CanLoadMore" || loans.status === "LoadingMore" ? (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: "0.75rem" }}>
+            <button
+              className="btn sm"
+              type="button"
+              disabled={loans.status === "LoadingMore"}
+              onClick={() => loans.loadMore(PAGE_SIZE)}
+            >
+              {loans.status === "LoadingMore" ? "Loading…" : "Load more loans"}
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="panel">
         <h2>Neighbours</h2>
-        {users === undefined ? (
+        {users.status === "LoadingFirstPage" ? (
           <div className="skeleton" style={{ width: "50%" }} />
         ) : (
           <table className="table">
@@ -150,7 +166,7 @@ export function AdminConsole() {
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => (
+              {users.results.map((user) => (
                 <tr key={user.userId}>
                   <td>{user.displayName}</td>
                   <td className="small muted">{user.email}</td>
@@ -180,6 +196,18 @@ export function AdminConsole() {
             </tbody>
           </table>
         )}
+        {users.status === "CanLoadMore" || users.status === "LoadingMore" ? (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: "0.75rem" }}>
+            <button
+              className="btn sm"
+              type="button"
+              disabled={users.status === "LoadingMore"}
+              onClick={() => users.loadMore(PAGE_SIZE)}
+            >
+              {users.status === "LoadingMore" ? "Loading…" : "Load more neighbours"}
+            </button>
+          </div>
+        ) : null}
         <p className="small muted" style={{ marginTop: "0.75rem" }}>
           “Trusted lender” is a display flag only. It grants no extra
           permissions.
