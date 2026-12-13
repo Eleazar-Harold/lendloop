@@ -1,0 +1,80 @@
+# Production note
+
+LendLoop is built as a take-home demo for one neighbourhood. This note is the
+honest gap between that and serving real people.
+
+## What holds up already
+
+- **Authorization is server-side and single-sourced.** Every Convex function
+  loads the resource, asks `policy.decide()`, then acts. Hiding a button changes
+  nothing; the hostile-case tests call the functions directly.
+- **No unsigned automation traffic.** Both directions verify HMAC over raw
+  bytes with a 300 s window, a replay table, and unique database indexes as the
+  idempotency authority.
+- **Failures surface.** Outbox retries with backoff, dead letters, stuck
+  reminders, and error-workflow incidents all appear in `/admin/automation`.
+
+## Known limits, in priority order
+
+1. **Availability is computed in memory.** `availabilityFor` loads open loans per
+   tool and filters overlaps in JS because Convex has no composite range index.
+   Fine for a street; at 10k tools with long histories it becomes the hot path.
+   Fix: a `loans.by_tool_and_endDate` style index plus a day-bucketed
+   materialisation, or move overlap checks into a dedicated table.
+2. **Admin listings are unpaginated.** `admin.listAllLoans` collects every loan.
+   Add cursor pagination and a date range before the admin console meets a real
+   year of data.
+3. **No rate limiting.** Convex mutations and the public board can be hammered.
+   Put rate limits at the edge or in a Convex component; the webhook routes
+   should also cap requests per event id.
+4. **Reminder sweep granularity is one UTC day.** That is a deliberate
+   simplification; multi-timezone neighbours need a per-user timezone and a
+   rolling window instead of `utcToday()`.
+5. **Email is the only real channel**, behind `NOTIFY_CHANNEL=email`. Delivery
+   is best-effort inside n8n; a provider with a delivery webhook (Resend,
+   Postmark) should report bounces back to `/automation/incidents`.
+6. **No retention policy.** `notifications`, `incidents`, `webhookEvents`, and
+   `auditLog` grow forever. Add a scheduled prune: replay rows after the
+   freshness window is long past (say 30 days), notifications and incidents
+   after 90, audit rows per your policy.
+7. **Single n8n instance.** For real volume run n8n in queue mode (Redis +
+   workers), put it behind TLS, and do not expose the editor publicly without
+   SSO.
+
+## Secrets
+
+- `LENDLOOP_OUTBOUND_SECRET` and `LENDLOOP_INBOUND_SECRET` are different values
+  by design. Rotate them one at a time: set the new value in Convex and n8n,
+  wait for in-flight retries to drain, then remove the old one.
+- Rotate `N8N_ENCRYPTION_KEY` only with n8n's documented re-encryption path;
+  losing it makes stored credentials unreadable.
+- Clerk secret keys live in the hosting platform's secret store, never in the
+  image. `NEXT_PUBLIC_*` values are inlined at build time — that is expected,
+  and they must never hold a secret.
+- `docker-compose.yml` requires every secret via `${VAR:?}` so a missing value
+  fails the boot instead of silently starting with a placeholder.
+
+## Operations
+
+- Health: `GET <deployment>.convex.site/health` returns build sha when
+  `BUILD_SHA` is set; the Docker image health-checks `/`.
+- Logs: Convex functions emit one JSON line per event (see `convex/lib/log.ts`)
+  carrying `event` and `eventId`, so a single notification can be traced across
+  Convex, n8n, and the write-back.
+- Backups: use Convex's snapshot/export tooling plus a Postgres backup for n8n.
+- Cost: the whole demo fits the free tiers. At scale the costs are Convex
+  function calls (availability queries dominate) and email volume.
+
+## Deploying
+
+Build the image with the two public values as build args:
+
+```bash
+docker build \
+  --build-arg NEXT_PUBLIC_CONVEX_URL=https://<deployment>.convex.cloud \
+  --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_... \
+  -t lendloop .
+```
+
+The runtime container is non-root, listens on `3000`, and serves the Next.js
+standalone output. Server-only secrets stay in the platform, not the image.
