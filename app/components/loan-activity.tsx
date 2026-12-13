@@ -2,6 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { relativeTime } from "../lib/format";
 
 /**
@@ -9,8 +10,8 @@ import { relativeTime } from "../lib/format";
  * "Reminder sent 2 days ago" is derived from the reminders/outbox rows, never
  * from a stored string, so it stays true after a retry.
  */
-export function LoanActivity({ loanId }: { loanId: string }) {
-  const activity = useQuery(api.loans.activity, { loanId: loanId as never });
+export function LoanActivity({ loanId }: { loanId: Id<"loans"> }) {
+  const activity = useQuery(api.loans.activity, { loanId });
   if (!activity) return null;
 
   const reminder = activity.reminders[0];

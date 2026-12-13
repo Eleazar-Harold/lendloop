@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SignInButton, useAuth } from "@clerk/nextjs";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "../lib/format";
 
 function isoIn(days: number): string {
@@ -14,7 +15,7 @@ export function RequestControl({
   toolId,
   toolName,
 }: {
-  toolId: string;
+  toolId: Id<"tools">;
   toolName: string;
 }) {
   const { isLoaded, isSignedIn } = useAuth();
@@ -63,7 +64,7 @@ export function RequestControl({
         setError(null);
         try {
           await request({
-            toolId: toolId as never,
+            toolId,
             startDate,
             endDate,
             note: note.trim() || undefined,

@@ -117,7 +117,7 @@ export function AdminConsole() {
                         setError(null);
                         try {
                           await removeListing({
-                            toolId: loan.toolId as never,
+                            toolId: loan.toolId,
                             reason,
                           });
                         } catch (caught) {
@@ -164,7 +164,7 @@ export function AdminConsole() {
                         setError(null);
                         try {
                           await setTrusted({
-                            userId: user.userId as never,
+                            userId: user.userId,
                             trusted: !user.trustedLender,
                           });
                         } catch (caught) {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { categoryLabel, errorMessage, range } from "../lib/format";
 import { LoanActivity } from "./loan-activity";
 
@@ -219,7 +220,7 @@ function ToolManager() {
                   type="button"
                   onClick={async () => {
                     if (!window.confirm(`Remove ${tool.name} from the board?`)) return;
-                    await remove({ toolId: tool.id as never });
+                    await remove({ toolId: tool.id });
                   }}
                 >
                   Remove
@@ -238,7 +239,7 @@ function ToolManager() {
                   submitLabel="Save changes"
                   onCancel={() => setEditing(null)}
                   onSubmit={async (draft) => {
-                    await update({ toolId: tool.id as never, ...draft });
+                    await update({ toolId: tool.id, ...draft });
                     setEditing(null);
                   }}
                 />
@@ -252,7 +253,7 @@ function ToolManager() {
 }
 
 type LoanRow = {
-  loanId: string;
+  loanId: Id<"loans">;
   toolName: string;
   otherPartyName: string;
   startDate: string;
@@ -292,7 +293,7 @@ function LoanActions({
             className="btn primary sm"
             type="button"
             onClick={run(() =>
-              decide({ loanId: loan.loanId as never, decision: "approve" }),
+              decide({ loanId: loan.loanId, decision: "approve" }),
             )}
           >
             Approve
@@ -302,7 +303,7 @@ function LoanActions({
             type="button"
             onClick={run(() =>
               decide({
-                loanId: loan.loanId as never,
+                loanId: loan.loanId,
                 decision: "decline",
                 reason: "Already booked for those dates",
               }),
@@ -316,7 +317,7 @@ function LoanActions({
         <button
           className="btn sm"
           type="button"
-          onClick={run(() => pickUp({ loanId: loan.loanId as never }))}
+          onClick={run(() => pickUp({ loanId: loan.loanId }))}
         >
           Mark picked up
         </button>
@@ -325,7 +326,7 @@ function LoanActions({
         <button
           className="btn primary sm"
           type="button"
-          onClick={run(() => markReturned({ loanId: loan.loanId as never }))}
+          onClick={run(() => markReturned({ loanId: loan.loanId }))}
         >
           Mark returned
         </button>
@@ -335,7 +336,7 @@ function LoanActions({
           <button
             className="btn ghost sm"
             type="button"
-            onClick={run(() => cancel({ loanId: loan.loanId as never }))}
+            onClick={run(() => cancel({ loanId: loan.loanId }))}
           >
             Cancel
           </button>
