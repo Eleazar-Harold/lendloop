@@ -68,8 +68,10 @@ pnpm convex:dev
 ```
 
 The first run is interactive: log in, create a dev deployment, and let the CLI
-write `CONVEX_DEPLOYMENT`, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SITE_URL` into
-`.env.local`. Keep the process running while you work.
+write `CONVEX_DEPLOYMENT`, `NEXT_PUBLIC_CONVEX_URL` and
+`NEXT_PUBLIC_CONVEX_SITE_URL` into `.env.local`. Keep the process running while
+you work. The site URL (`https://<deployment>.convex.site`) is the base n8n
+calls back into.
 
 Set the server-side variables on the deployment (not in the repo):
 
