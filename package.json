@@ -1,0 +1,40 @@
+{
+  "name": "lendloop",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "description": "Neighbourhood tool-lending board with signed n8n automation",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "convex:dev": "convex dev",
+    "convex:deploy": "convex deploy",
+    "seed": "convex run seed:demo",
+    "verify:workflows": "node scripts/verify-n8n-workflows.mjs",
+    "verify:hmac": "node scripts/hmac-parity.mjs",
+    "verify": "pnpm typecheck && pnpm test && pnpm verify:workflows && pnpm verify:hmac"
+  },
+  "dependencies": {
+    "@clerk/nextjs": "^7.15.0",
+    "convex": "^1.51.2",
+    "next": "^16.5.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "convex-test": "^0.0.76",
+    "edge-runtime": "^4.0.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
