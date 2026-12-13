@@ -35,9 +35,11 @@ honest gap between that and serving real people.
 3. **No rate limiting.** Convex mutations and the public board can be hammered.
    Put rate limits at the edge or in a Convex component; a borrower is capped at
    five open requests, but raw request volume is not.
-4. **Reminder sweep granularity is one UTC day.** That is a deliberate
-   simplification; multi-timezone neighbours need a per-user timezone and a
-   rolling window instead of `utcToday()`.
+4. **Reminder sweep uses per-user timezone.** The dedupe key `(loanId, dayKey)` now
+   computes `dayKey` from the borrower's local day (looked up from the users'
+   `timezone` field, defaulting to UTC). This means neighbours in different time
+   zones get their reminder at the right local time, and the idempotency check
+   stays correct per borrower. A rolling window replaces the fixed `utcToday()`.
 5. **Email is the only real channel**, behind `NOTIFY_CHANNEL=email`. Delivery
    is best-effort inside n8n; a provider with a delivery webhook (Resend,
    Postmark) should report bounces back to `/automation/incidents`.
