@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { DenyCode, Decision } from "./policy.js";
 
-export type ErrorCode =
+type ErrorCode =
   | "UNAUTHENTICATED"
   | "FORBIDDEN"
   | "INVALID_ARGUMENT"
@@ -10,7 +10,7 @@ export type ErrorCode =
   | "CONFLICT"
   | "INTERNAL";
 
-export type ErrorPayload = { code: ErrorCode; detail?: DenyCode | string };
+type ErrorPayload = { code: ErrorCode; detail?: DenyCode | string };
 
 export function fail(code: ErrorCode, detail?: DenyCode | string): never {
   throw new ConvexError<ErrorPayload>({ code, detail });

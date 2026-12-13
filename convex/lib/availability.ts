@@ -30,7 +30,7 @@ export async function availabilityFor(
   return { availableNow: !covering, busyUntil };
 }
 
-export async function openLoansFor(ctx: AnyCtx, toolId: Id<"tools">) {
+async function openLoansFor(ctx: AnyCtx, toolId: Id<"tools">) {
   const approved = await ctx.db
     .query("loans")
     .withIndex("by_tool_and_status", (q) =>

@@ -20,7 +20,7 @@ function adminEmails(): string[] {
  * users.ensure returns null instead of throwing, so the UI can show a spinner.
  * Mutations provision the row just in time, promoting from LENDLOOP_ADMIN_EMAILS.
  */
-export async function getActor(ctx: AnyCtx): Promise<Actor | null> {
+async function getActor(ctx: AnyCtx): Promise<Actor | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
 

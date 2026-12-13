@@ -2,7 +2,7 @@
  * One log line shape for every path so `eventId` can join app, n8n and Convex.
  * Convex captures console output; this stays greppable in `convex logs`.
  */
-export type LogFields = {
+type LogFields = {
   level?: "info" | "warn" | "error";
   event: string;
   eventId?: string;

@@ -1,8 +1,8 @@
 import type { Id } from "../_generated/dataModel.js";
 
 export type Role = "user" | "admin";
-export type ToolStatus = "active" | "removed";
-export type LoanStatus =
+type ToolStatus = "active" | "removed";
+type LoanStatus =
   | "pending"
   | "approved"
   | "declined"

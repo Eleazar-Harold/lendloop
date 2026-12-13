@@ -1,25 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const ROLES = ["user", "admin"] as const;
-export const TOOL_CATEGORIES = [
-  "power_tools",
-  "garden",
-  "camping",
-  "kitchen",
-  "sports",
-  "other",
-] as const;
-export const TOOL_CONDITIONS = ["new", "good", "fair", "worn"] as const;
-export const LOAN_STATUSES = [
-  "pending",
-  "approved",
-  "declined",
-  "active",
-  "returned",
-  "cancelled",
-] as const;
-
 export default defineSchema({
   users: defineTable({
     tokenIdentifier: v.string(),
