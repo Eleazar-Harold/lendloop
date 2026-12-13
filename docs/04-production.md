@@ -21,18 +21,20 @@ honest gap between that and serving real people.
 
 ## Known limits, in priority order
 
-1. **Availability is computed in memory.** `availabilityFor` loads open loans per
-   tool and filters overlaps in JS because Convex has no composite range index.
-   The public board is capped at 50 listings, which bounds the fan-out, but the
-   cap is a blunt instrument: the next step is a `loans.by_tool_and_endDate`
-   style index plus a day-bucketed materialisation, or moving overlap checks into
-   a dedicated table, and pagination instead of a hard cap.
-2. **Admin listings are unpaginated.** `admin.listAllLoans` collects every loan.
-   Add cursor pagination and a date range before the admin console meets a real
-   year of data.
+1. **Availability is a scan over all open bookings.** `availabilityByTool` reads
+   every approved/active loan with `endDate >= today` in two indexed scans, then
+   groups by tool in memory — so a whole board page costs two queries instead of
+   two per listing. Past 1000 open bookings per status the scan truncates and
+   each listing on the page falls back to its own point query, which is correct
+   but linear again. The next step is `take()`-style pagination plus a
+   day-bucketed table if open bookings pass that mark.
+2. **The board is capped, not paginated.** `listPublic` returns 50 listings. A
+   cursor (`paginationOpts` + `loans.by_status_and_category` continuation) should
+   replace the cap, and `admin.listAllLoans`/`listUsers` also collect every row
+   without a date range.
 3. **No rate limiting.** Convex mutations and the public board can be hammered.
-   Put rate limits at the edge or in a Convex component; the webhook routes
-   should also cap requests per event id.
+   Put rate limits at the edge or in a Convex component; a borrower is capped at
+   five open requests, but raw request volume is not.
 4. **Reminder sweep granularity is one UTC day.** That is a deliberate
    simplification; multi-timezone neighbours need a per-user timezone and a
    rolling window instead of `utcToday()`.

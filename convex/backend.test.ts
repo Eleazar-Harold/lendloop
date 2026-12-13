@@ -656,6 +656,88 @@ describe("availability is derived from open loans", () => {
     const mine = await t.withIdentity(andre).query(api.tools.listMine, {});
     expect(mine[0].availableNow).toBe(false);
   });
+
+  test("one busy listing does not mark its neighbours busy", async () => {
+    await seedUsers(t);
+    const busy = await createTool(andre, "Busy ladder");
+    await createTool(andre, "Free ladder");
+    const { loanId } = await t.withIdentity(maya).mutation(api.loans.request, {
+      toolId: busy,
+      startDate: utc(0),
+      endDate: utc(1),
+    });
+    await t.withIdentity(andre).mutation(api.loans.decide, {
+      loanId,
+      decision: "approve",
+    });
+
+    const board = await t.query(api.tools.listPublic, {});
+    const busyRow = board.find((row) => row.name === "Busy ladder");
+    const freeRow = board.find((row) => row.name === "Free ladder");
+    expect(busyRow?.availableNow).toBe(false);
+    expect(freeRow?.availableNow).toBe(true);
+    expect(freeRow?.busyUntil).toBeNull();
+  });
+
+  test("a loan that already ended does not keep a tool busy", async () => {
+    const users = await seedUsers(t);
+    const toolId = await createTool(andre, "Overdue tent");
+    await t.run(async (ctx) =>
+      ctx.db.insert("loans", {
+        toolId,
+        ownerId: users.andre,
+        borrowerId: users.maya,
+        startDate: utc(-4),
+        endDate: utc(-1),
+        status: "active",
+        requestedAt: Date.now(),
+        createdAt: Date.now(),
+      }),
+    );
+
+    const [row] = await t.query(api.tools.listPublic, {});
+    expect(row.availableNow).toBe(true);
+    expect(row.busyUntil).toBeNull();
+  });
+
+  test("a truncated scan still reports a busy listing as busy", async () => {
+    const users = await seedUsers(t);
+    const target = await createTool(andre, "Target shelter");
+    const filler = await createTool(andre, "Filler rack");
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const loan = (toolId: Id<"tools">, start: string, end: string) =>
+        ctx.db.insert("loans", {
+          toolId,
+          ownerId: users.andre,
+          borrowerId: users.maya,
+          startDate: start,
+          endDate: end,
+          status: "approved",
+          requestedAt: now,
+          createdAt: now,
+        });
+      // A removed listing's booking fills the scan and must be ignored, not counted.
+      const retired = await ctx.db.insert("tools", {
+        ownerId: users.andre,
+        name: "Retired ladder",
+        category: "other",
+        condition: "good",
+        description: "No longer listed.",
+        status: "removed",
+        createdAt: now,
+      });
+      await loan(retired, utc(0), utc(0));
+      for (let i = 0; i < 999; i++) await loan(filler, utc(0), utc(0));
+      // Sorted last, so the 1000-row window closes before this booking appears.
+      await loan(target, utc(-1), utc(2));
+    });
+
+    const board = await t.query(api.tools.listPublic, {});
+    const row = board.find((entry) => entry.name === "Target shelter");
+    expect(row?.availableNow).toBe(false);
+    expect(row?.busyUntil).toBe(utc(2));
+  });
 });
 
 describe("HTTP automation routes", () => {

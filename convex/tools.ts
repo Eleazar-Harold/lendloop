@@ -3,7 +3,7 @@ import { mutation, query } from "./_generated/server.js";
 import { requireActor } from "./lib/auth.js";
 import { assertAllowed, fail } from "./lib/errors.js";
 import { decide } from "./lib/policy.js";
-import { availabilityFor } from "./lib/availability.js";
+import { availabilityByTool } from "./lib/availability.js";
 import { utcToday } from "./lib/ids.js";
 
 export const categoryValidator = v.union(
@@ -48,7 +48,7 @@ export const listPublic = query({
   args: { category: v.optional(categoryValidator) },
   handler: async (ctx, { category }) => {
     const today = utcToday();
-    // Bounded because availability costs two indexed queries per listing.
+    // Bounded response until the board has pagination.
     const tools = category
       ? await ctx.db
           .query("tools")
@@ -61,19 +61,19 @@ export const listPublic = query({
           .withIndex("by_status_and_category", (q) => q.eq("status", "active"))
           .take(BOARD_LIMIT);
 
-    return Promise.all(
-      tools.map(async (tool) => {
-        const availability = await availabilityFor(ctx, tool._id, today);
-        return {
-          id: tool._id,
-          name: tool.name,
-          category: tool.category,
-          condition: tool.condition,
-          description: tool.description,
-          ...availability,
-        };
-      }),
+    const availability = await availabilityByTool(
+      ctx,
+      tools.map((tool) => tool._id),
+      today,
     );
+    return tools.map((tool) => ({
+      id: tool._id,
+      name: tool.name,
+      category: tool.category,
+      condition: tool.condition,
+      description: tool.description,
+      ...availability[tool._id],
+    }));
   },
 });
 
@@ -86,18 +86,21 @@ export const listMine = query({
       .query("tools")
       .withIndex("by_owner", (q) => q.eq("ownerId", actor.userId))
       .collect();
-    return Promise.all(
-      tools.map(async (tool) => ({
-        id: tool._id,
-        name: tool.name,
-        category: tool.category,
-        condition: tool.condition,
-        description: tool.description,
-        status: tool.status,
-        removedAt: tool.removedAt ?? null,
-        ...(await availabilityFor(ctx, tool._id, today)),
-      })),
+    const availability = await availabilityByTool(
+      ctx,
+      tools.map((tool) => tool._id),
+      today,
     );
+    return tools.map((tool) => ({
+      id: tool._id,
+      name: tool.name,
+      category: tool.category,
+      condition: tool.condition,
+      description: tool.description,
+      status: tool.status,
+      removedAt: tool.removedAt ?? null,
+      ...availability[tool._id],
+    }));
   },
 });
 
