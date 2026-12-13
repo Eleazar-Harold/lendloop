@@ -73,9 +73,10 @@ http.route({
 });
 
 /**
- * Reminder write-back. Idempotency authority is the unique (loanId, dayKey)
- * reminder row, so any number of retries converge on one delivered row and
- * answer 200 {duplicate:true} rather than a retry-triggering error.
+ * Reminder write-back. Idempotency authority is the one (loanId, dayKey)
+ * reminder row, read before insert inside the serializable mutation, so any
+ * number of retries converge on one delivered row and answer 200
+ * {duplicate:true} rather than a retry-triggering error.
  */
 http.route({
   path: "/automation/reminders",

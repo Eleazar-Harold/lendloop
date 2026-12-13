@@ -25,6 +25,7 @@ export const conditionValidator = v.union(
 const NAME_MIN = 3;
 const NAME_MAX = 80;
 const DESCRIPTION_MAX = 500;
+const BOARD_LIMIT = 50;
 
 function cleanName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, " ");
@@ -47,17 +48,18 @@ export const listPublic = query({
   args: { category: v.optional(categoryValidator) },
   handler: async (ctx, { category }) => {
     const today = utcToday();
+    // Bounded because availability costs two indexed queries per listing.
     const tools = category
       ? await ctx.db
           .query("tools")
           .withIndex("by_status_and_category", (q) =>
             q.eq("status", "active").eq("category", category),
           )
-          .collect()
+          .take(BOARD_LIMIT)
       : await ctx.db
           .query("tools")
           .withIndex("by_status_and_category", (q) => q.eq("status", "active"))
-          .collect();
+          .take(BOARD_LIMIT);
 
     return Promise.all(
       tools.map(async (tool) => {

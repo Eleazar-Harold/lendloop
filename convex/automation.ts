@@ -303,7 +303,7 @@ export const recordIncident = internalMutation({
   },
 });
 
-/** Replay protection: the unique index is the authority, claimed at verify time. */
+/** Replay protection: one row per event id, claimed inside a serializable mutation. */
 export const claimWebhookEvent = internalMutation({
   args: { eventId: v.string(), kind: v.string() },
   handler: async (ctx, { eventId, kind }) => {
@@ -318,5 +318,85 @@ export const claimWebhookEvent = internalMutation({
       receivedAt: Date.now(),
     });
     return { claimed: true };
+  },
+});
+
+const DAY_MS = 86_400_000;
+const PRUNE_BATCH = 200;
+
+/**
+ * Retention: replay rows matter only inside the freshness window; receipts and
+ * incidents are noise after a quarter. Batched so one run stays a small mutation.
+ */
+export const prune = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const removed = { webhookEvents: 0, notifications: 0, incidents: 0 };
+
+    const replay = await ctx.db
+      .query("webhookEvents")
+      .withIndex("by_receivedAt", (q) => q.lt("receivedAt", now - 30 * DAY_MS))
+      .take(PRUNE_BATCH);
+    for (const row of replay) {
+      await ctx.db.delete(row._id);
+      removed.webhookEvents++;
+    }
+
+    const receipts = await ctx.db
+      .query("notifications")
+      .withIndex("by_deliveredAt", (q) => q.lt("deliveredAt", now - 90 * DAY_MS))
+      .take(PRUNE_BATCH);
+    for (const row of receipts) {
+      await ctx.db.delete(row._id);
+      removed.notifications++;
+    }
+
+    const staleIncidents = await ctx.db
+      .query("incidents")
+      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - 90 * DAY_MS))
+      .take(PRUNE_BATCH);
+    for (const row of staleIncidents) {
+      await ctx.db.delete(row._id);
+      removed.incidents++;
+    }
+
+    log({ event: "retention.pruned", detail: JSON.stringify(removed) });
+    return removed;
+  },
+});
+
+/**
+ * n8n owns the clock, so a stopped container would end reminders silently.
+ * Turning a missing sweep into an incident is what keeps "nothing fails
+ * silently" true.
+ */
+export const checkSweep = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const last = await ctx.db
+      .query("webhookEvents")
+      .withIndex("by_kind_and_receivedAt", (q) => q.eq("kind", "overdue-sweep"))
+      .order("desc")
+      .first();
+    if (last && Date.now() - last.receivedAt < 26 * 3_600_000) return;
+
+    const eventId = `sweep-missed:${utcToday()}`;
+    const existing = await ctx.db
+      .query("incidents")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .first();
+    if (existing) return;
+
+    const message = last
+      ? `overdue sweep has not run since ${new Date(last.receivedAt).toISOString()}`
+      : "overdue sweep has never run";
+    await ctx.db.insert("incidents", {
+      workflow: "lendloop-overdue-reminders",
+      eventId,
+      message,
+      createdAt: Date.now(),
+    });
+    log({ level: "error", event: "sweep.missed", detail: message });
   },
 });

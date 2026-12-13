@@ -8,6 +8,7 @@ type ErrorCode =
   | "INVALID_TRANSITION"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "LIMIT_REACHED"
   | "INTERNAL";
 
 type ErrorPayload = { code: ErrorCode; detail?: DenyCode | string };

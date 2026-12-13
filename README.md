@@ -133,7 +133,9 @@ Import the three workflows from `n8n/` (Workflows → Import from File), then:
 `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and `NODE_FUNCTION_ALLOW_BUILTIN=crypto` are
 set in `docker-compose.yml`; the Code nodes need both. The Compose file reads
 secrets from the environment, so no secret is ever committed or exported in a
-workflow JSON.
+workflow JSON. It also publishes n8n on `127.0.0.1` only — the editor has no
+built-in auth and a Code node can read `$env`, so never bind it to a network
+interface.
 
 ---
 
@@ -168,20 +170,30 @@ the workflow signer and verifier agree with `convex/lib/hmac.ts`.
 | --- | --- | --- |
 | Outbox delivery to n8n | row status `delivered\|dead`, `attempts` | scheduler retries 0 s → 30 s → 5 min, then `dead` |
 | `GET /automation/overdue` | `webhookEvents` replay table | second call → `409 {error:"replayed"}` |
-| `POST /automation/reminders` | unique `(loanId, dayKey)` reminder row | second call → `200 {duplicate:true}` |
-| `POST /automation/notifications` | unique `eventId` | second call → `200 {duplicate:true}` |
+| `POST /automation/reminders` | one reminder row per `(loanId, dayKey)`, read before insert | second call → `200 {duplicate:true}` |
+| `POST /automation/notifications` | one receipt per `eventId` | second call → `200 {duplicate:true}` |
 | `POST /automation/incidents` | replay table + `(workflow, eventId)` | second call → `409`, row not duplicated |
 
 Reminder rows are **issued by Convex before n8n sends anything**, so a retry
-crossing midnight cannot mint a second key. The unique index, not application
-logic, is the last word on duplicates.
+crossing midnight cannot mint a second key. The row, not application logic, is
+the last word on duplicates: the existence check and the insert run in one
+serializable Convex mutation, so two concurrent callers cannot both create it.
+(Convex has no `UNIQUE` constraint; serializability is what makes the check
+authoritative.)
 
 ### Failure handling
 
 Every non-2xx or thrown error from n8n increments the outbox `attempts` and
 re-schedules with backoff. After three attempts the event is `dead`; the admin
 automation console shows dead letters, stuck reminders (issued but never written
-back), and incidents reported by the n8n error workflow. Nothing fails silently.
+back), and incidents reported by the n8n error workflow. A dead letter can be
+requeued from that console, which resets `attempts` and schedules delivery again.
+Nothing fails silently.
+
+Convex also runs two cron jobs of its own (`convex/crons.ts`), because n8n owns
+the sweep clock and a stopped container would otherwise end reminders without a
+trace: one prunes replay rows after 30 days and receipts/incidents after 90, and
+one opens an incident when no overdue sweep has landed in 26 hours.
 
 ---
 
@@ -200,10 +212,12 @@ without a decision.
 | Mark picked up / returned | Either participant |
 | Cancel | The borrower, while pending or approved |
 | Remove any listing, view all loans, set trusted, read automation | Admin only |
+| Requeue a dead letter | Admin only |
 
 Business rules enforced alongside permissions: no request on a removed tool, no
 overlapping approved/active dates, no start date in the past, ranges capped at
-365 days, and only the documented status transitions are legal.
+365 days, at most five open requests per borrower, and only the documented
+status transitions are legal.
 
 "Trusted lender" is a **display flag only** — it grants no permission.
 
@@ -259,6 +273,7 @@ app/                    Next.js routes and client components
 convex/                 Schema, functions, HTTP routes, pure modules in lib/
 convex/lib/policy.ts    Single authorization decision point
 convex/lib/hmac.ts      Canonical string, sign, verify, constant-time compare
+convex/crons.ts         Retention prune and the overdue-sweep watchdog
 n8n/                    Three exported workflows (notify, overdue, error)
 scripts/                Workflow and HMAC verification scripts
 test-vectors/hmac.json  Pinned HMAC vector used by both runtimes

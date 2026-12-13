@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server.js";
+import { internal } from "./_generated/api.js";
 import { requireAdmin } from "./lib/auth.js";
 import { assertAllowed, fail } from "./lib/errors.js";
 import { decide } from "./lib/policy.js";
@@ -77,6 +78,37 @@ export const removeListing = mutation({
       at: Date.now(),
     });
     return { reason: reason.trim().slice(0, 300) };
+  },
+});
+
+/** Dead letters are visible in the console; this is the human's only recovery path. */
+export const requeueEvent = mutation({
+  args: { eventId: v.string() },
+  handler: async (ctx, { eventId }) => {
+    const actor = await requireAdmin(ctx);
+    assertAllowed(decide(actor, "admin.requeueEvent", { kind: "none" }));
+    const event = await ctx.db
+      .query("automationEvents")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .unique();
+    if (!event) fail("NOT_FOUND", "event");
+    if (event.status !== "dead") fail("CONFLICT", "only_dead_letters");
+
+    await ctx.db.patch(event._id, {
+      status: "pending",
+      attempts: 0,
+      nextAttemptAt: Date.now(),
+      lastError: undefined,
+    });
+    await ctx.scheduler.runAfter(0, internal.automation.deliver, { eventId });
+    await ctx.db.insert("auditLog", {
+      actorId: actor.userId,
+      action: "admin.requeueEvent",
+      targetType: "automationEvents",
+      targetId: eventId,
+      at: Date.now(),
+    });
+    return { requeued: true };
   },
 });
 

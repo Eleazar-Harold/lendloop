@@ -21,7 +21,8 @@ verifier that re-serialises attacker-controlled data.
   `LENDLOOP_INBOUND_SECRET` (n8n → Convex). Compromise of one direction does not
   grant the other.
 - Timestamps outside a 300 s window are rejected.
-- Replay protection is a `webhookEvents` table with a unique `eventId` index,
+- Replay protection is a `webhookEvents` table with one row per `eventId`,
+  claimed by a read-then-insert inside a serializable mutation,
   claimed before any work. Write-backs that are naturally idempotent
   (reminders, notifications) dedupe on their business key and return
   `200 {duplicate:true}` so retries converge instead of erroring.

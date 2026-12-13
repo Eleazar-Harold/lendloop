@@ -24,7 +24,8 @@ export type Action =
   | "admin.removeListing"
   | "admin.viewAllLoans"
   | "admin.setTrusted"
-  | "admin.readAutomation";
+  | "admin.readAutomation"
+  | "admin.requeueEvent";
 
 export type Resource =
   | { kind: "none" }
@@ -109,6 +110,7 @@ export function decide(
     case "admin.viewAllLoans":
     case "admin.setTrusted":
     case "admin.readAutomation":
+    case "admin.requeueEvent":
       return actor.role === "admin" ? ALLOW : deny("admin_only");
   }
 }
@@ -133,4 +135,5 @@ export const ALL_ACTIONS: readonly Action[] = [
   "admin.viewAllLoans",
   "admin.setTrusted",
   "admin.readAutomation",
+  "admin.requeueEvent",
 ];

@@ -126,6 +126,7 @@ describe("policy.admin actions", () => {
       "admin.viewAllLoans",
       "admin.setTrusted",
       "admin.readAutomation",
+      "admin.requeueEvent",
     ] as const) {
       expect(decide(admin, action, none)).toEqual({ allowed: true });
       expect(denied(action, lender, none)).toBe("admin_only");
@@ -163,6 +164,6 @@ describe("policy exhaustiveness", () => {
     const roles: Role[] = ["user", "admin"];
     expect(roles).toHaveLength(2);
     expect(new Set(ALL_ACTIONS).size).toBe(ALL_ACTIONS.length);
-    expect(ALL_ACTIONS).toHaveLength(12);
+    expect(ALL_ACTIONS).toHaveLength(13);
   });
 });

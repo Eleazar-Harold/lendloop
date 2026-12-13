@@ -23,7 +23,8 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "5678:5678"
+      # Localhost only: the editor is unauthenticated and Code nodes can read $env.
+      - "127.0.0.1:5678:5678"
     environment:
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres

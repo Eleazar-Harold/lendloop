@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { relativeTime, shortDate } from "../lib/format";
+import { errorMessage, relativeTime, shortDate } from "../lib/format";
 
 type Filter = "all" | "pending" | "failed" | "dead" | "delivered";
 
@@ -18,6 +18,7 @@ export function AutomationConsole() {
     me?.role === "admin" ? {} : "skip",
   );
   const [filter, setFilter] = useState<Filter>("all");
+  const requeue = useMutation(api.admin.requeueEvent);
 
   if (me === undefined) {
     return (
@@ -116,6 +117,9 @@ export function AutomationConsole() {
                 <th>Attempts</th>
                 <th>When</th>
                 <th>Last error</th>
+                <th>
+                  <span className="small muted">Recover</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -140,6 +144,21 @@ export function AutomationConsole() {
                     </div>
                   </td>
                   <td className="small muted">{event.lastError ?? "—"}</td>
+                  <td>
+                    {event.status === "dead" ? (
+                      <button
+                        className="btn sm"
+                        type="button"
+                        onClick={() => {
+                          requeue({ eventId: event.eventId }).catch((caught) =>
+                            window.alert(errorMessage(caught)),
+                          );
+                        }}
+                      >
+                        Requeue
+                      </button>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

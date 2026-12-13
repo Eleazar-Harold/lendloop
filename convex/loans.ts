@@ -12,6 +12,7 @@ import { utcToday } from "./lib/ids.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_SPAN_DAYS = 365;
+const MAX_PENDING_REQUESTS = 5;
 
 function assertRange(startDate: string, endDate: string): void {
   if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate)) {
@@ -83,6 +84,16 @@ export const request = mutation({
       }),
     );
     assertRange(startDate, endDate);
+    // Keeps one account from stacking requests until an owner's inbox is the abuse surface.
+    const open = await ctx.db
+      .query("loans")
+      .withIndex("by_borrower_and_status", (q) =>
+        q.eq("borrowerId", actor.userId).eq("status", "pending"),
+      )
+      .take(MAX_PENDING_REQUESTS);
+    if (open.length >= MAX_PENDING_REQUESTS) {
+      fail("LIMIT_REACHED", "too_many_pending_requests");
+    }
     if (await hasOverlap(ctx, toolId, startDate, endDate)) {
       fail("CONFLICT", "dates_unavailable");
     }

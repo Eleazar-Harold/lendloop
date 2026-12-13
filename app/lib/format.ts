@@ -54,6 +54,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: "You do not have permission to do that.",
   NOT_FOUND: "That item no longer exists.",
   CONFLICT: "Those dates overlap an existing booking.",
+  LIMIT_REACHED: "You have too many open requests. Cancel one or wait for a decision.",
   INVALID_TRANSITION: "That loan is not in a state where this is possible.",
   INVALID_ARGUMENT: "Please check the values you entered.",
   INTERNAL: "Something went wrong. Please try again.",

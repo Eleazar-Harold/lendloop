@@ -9,18 +9,24 @@ honest gap between that and serving real people.
   loads the resource, asks `policy.decide()`, then acts. Hiding a button changes
   nothing; the hostile-case tests call the functions directly.
 - **No unsigned automation traffic.** Both directions verify HMAC over raw
-  bytes with a 300 s window, a replay table, and unique database indexes as the
-  idempotency authority.
+  bytes with a 300 s window, a replay table, and a read-before-insert inside a
+  serializable mutation as the idempotency authority.
 - **Failures surface.** Outbox retries with backoff, dead letters, stuck
   reminders, and error-workflow incidents all appear in `/admin/automation`.
+  A dead letter can be requeued from there, and a daily Convex cron opens an
+  incident when no overdue sweep has landed in 26 hours — so a stopped n8n is
+  visible rather than silent.
+- **History is bounded.** A daily cron prunes replay rows after 30 days and
+  receipts/incidents after 90. Audit rows are kept on purpose.
 
 ## Known limits, in priority order
 
 1. **Availability is computed in memory.** `availabilityFor` loads open loans per
    tool and filters overlaps in JS because Convex has no composite range index.
-   Fine for a street; at 10k tools with long histories it becomes the hot path.
-   Fix: a `loans.by_tool_and_endDate` style index plus a day-bucketed
-   materialisation, or move overlap checks into a dedicated table.
+   The public board is capped at 50 listings, which bounds the fan-out, but the
+   cap is a blunt instrument: the next step is a `loans.by_tool_and_endDate`
+   style index plus a day-bucketed materialisation, or moving overlap checks into
+   a dedicated table, and pagination instead of a hard cap.
 2. **Admin listings are unpaginated.** `admin.listAllLoans` collects every loan.
    Add cursor pagination and a date range before the admin console meets a real
    year of data.
@@ -33,10 +39,9 @@ honest gap between that and serving real people.
 5. **Email is the only real channel**, behind `NOTIFY_CHANNEL=email`. Delivery
    is best-effort inside n8n; a provider with a delivery webhook (Resend,
    Postmark) should report bounces back to `/automation/incidents`.
-6. **No retention policy.** `notifications`, `incidents`, `webhookEvents`, and
-   `auditLog` grow forever. Add a scheduled prune: replay rows after the
-   freshness window is long past (say 30 days), notifications and incidents
-   after 90, audit rows per your policy.
+6. **Audit rows are kept forever, deliberately.** Replay rows, receipts and
+   incidents are pruned on a schedule; `auditLog` is not. Decide a retention
+   policy with the people who will read it before real moderators use this.
 7. **Single n8n instance.** For real volume run n8n in queue mode (Redis +
    workers), put it behind TLS, and do not expose the editor publicly without
    SSO.

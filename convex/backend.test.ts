@@ -788,3 +788,191 @@ describe("HTTP automation routes", () => {
     expect(rows).toHaveLength(1);
   });
 });
+
+describe("abuse and recovery guards", () => {
+  test("a borrower cannot stack more than five open requests", async () => {
+    await seedUsers(t);
+    const toolId = await createTool(andre, "Stacking drill");
+    for (let day = 1; day <= 5; day++) {
+      await t.withIdentity(maya).mutation(api.loans.request, {
+        toolId,
+        startDate: utc(day),
+        endDate: utc(day),
+      });
+    }
+    const sixth = await errorCode(
+      t.withIdentity(maya).mutation(api.loans.request, {
+        toolId,
+        startDate: utc(30),
+        endDate: utc(31),
+      }),
+    );
+    expect(sixth).toBe("LIMIT_REACHED");
+  });
+
+  test("the public board is capped so availability cannot scan forever", async () => {
+    const users = await seedUsers(t);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let i = 0; i < 51; i++) {
+        await ctx.db.insert("tools", {
+          ownerId: users.andre,
+          name: `Bulk tool ${i}`,
+          category: "other",
+          condition: "good",
+          description: "Seeded to prove the board is bounded.",
+          status: "active",
+          createdAt: now,
+        });
+      }
+    });
+    const board = await t.query(api.tools.listPublic, {});
+    expect(board).toHaveLength(50);
+  });
+
+  test("an admin can requeue a dead letter once", async () => {
+    await seedUsers(t);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("automationEvents", {
+        eventId: "evt_dead",
+        type: "loan.requested",
+        body: "{}",
+        status: "dead",
+        attempts: 3,
+        nextAttemptAt: now,
+        lastError: "n8n responded 500",
+        createdAt: now,
+      });
+    });
+
+    expect(
+      await errorCode(
+        t.withIdentity(maya).mutation(api.admin.requeueEvent, {
+          eventId: "evt_dead",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    await t
+      .withIdentity(admin)
+      .mutation(api.admin.requeueEvent, { eventId: "evt_dead" });
+    const requeued = await t.run(async (ctx) =>
+      ctx.db
+        .query("automationEvents")
+        .withIndex("by_event", (q) => q.eq("eventId", "evt_dead"))
+        .unique(),
+    );
+    expect(requeued?.status).toBe("pending");
+    expect(requeued?.attempts).toBe(0);
+    expect(requeued?.lastError).toBeUndefined();
+
+    expect(
+      await errorCode(
+        t.withIdentity(admin).mutation(api.admin.requeueEvent, {
+          eventId: "evt_dead",
+        }),
+      ),
+    ).toBe("CONFLICT");
+  });
+
+  test("retention prunes only rows past their window", async () => {
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("webhookEvents", {
+        eventId: "old",
+        kind: "overdue-sweep",
+        receivedAt: now - 40 * 86_400_000,
+      });
+      await ctx.db.insert("webhookEvents", {
+        eventId: "fresh",
+        kind: "overdue-sweep",
+        receivedAt: now,
+      });
+      await ctx.db.insert("notifications", {
+        eventId: "old",
+        channel: "log",
+        summary: "old",
+        deliveredAt: now - 100 * 86_400_000,
+      });
+      await ctx.db.insert("notifications", {
+        eventId: "fresh",
+        channel: "log",
+        summary: "fresh",
+        deliveredAt: now,
+      });
+      await ctx.db.insert("incidents", {
+        workflow: "w",
+        message: "old",
+        createdAt: now - 100 * 86_400_000,
+      });
+      await ctx.db.insert("incidents", {
+        workflow: "w",
+        message: "fresh",
+        createdAt: now,
+      });
+    });
+
+    const removed = await t.mutation(internal.automation.prune, {});
+    expect(removed).toEqual({
+      webhookEvents: 1,
+      notifications: 1,
+      incidents: 1,
+    });
+
+    const left = await t.run(async (ctx) => ({
+      replay: await ctx.db.query("webhookEvents").collect(),
+      receipts: await ctx.db.query("notifications").collect(),
+      incidents: await ctx.db.query("incidents").collect(),
+    }));
+    expect(left.replay.map((row) => row.eventId)).toEqual(["fresh"]);
+    expect(left.receipts.map((row) => row.eventId)).toEqual(["fresh"]);
+    expect(left.incidents.map((row) => row.message)).toEqual(["fresh"]);
+  });
+
+  test("the watchdog reports a missing sweep once per day", async () => {
+    await t.mutation(internal.automation.checkSweep, {});
+    const first = await t.run(async (ctx) =>
+      ctx.db.query("incidents").collect(),
+    );
+    expect(first).toHaveLength(1);
+    expect(first[0].message).toBe("overdue sweep has never run");
+
+    await t.mutation(internal.automation.checkSweep, {});
+    const second = await t.run(async (ctx) =>
+      ctx.db.query("incidents").collect(),
+    );
+    expect(second).toHaveLength(1);
+  });
+
+  test("the watchdog stays quiet while sweeps are landing", async () => {
+    await t.run(async (ctx) =>
+      ctx.db.insert("webhookEvents", {
+        eventId: "evt_sweep",
+        kind: "overdue-sweep",
+        receivedAt: Date.now(),
+      }),
+    );
+    await t.mutation(internal.automation.checkSweep, {});
+    const incidents = await t.run(async (ctx) =>
+      ctx.db.query("incidents").collect(),
+    );
+    expect(incidents).toHaveLength(0);
+  });
+
+  test("the watchdog reports a sweep that stopped landing", async () => {
+    await t.run(async (ctx) =>
+      ctx.db.insert("webhookEvents", {
+        eventId: "evt_stale_sweep",
+        kind: "overdue-sweep",
+        receivedAt: Date.now() - 30 * 3_600_000,
+      }),
+    );
+    await t.mutation(internal.automation.checkSweep, {});
+    const incidents = await t.run(async (ctx) =>
+      ctx.db.query("incidents").collect(),
+    );
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0].message).toContain("has not run since");
+  });
+});

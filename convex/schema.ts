@@ -63,6 +63,7 @@ export default defineSchema({
   })
     .index("by_tool_and_status", ["toolId", "status"])
     .index("by_borrower", ["borrowerId"])
+    .index("by_borrower_and_status", ["borrowerId", "status"])
     .index("by_owner", ["ownerId"])
     .index("by_status_and_end", ["status", "endDate"]),
 
@@ -89,7 +90,9 @@ export default defineSchema({
     channel: v.string(),
     summary: v.string(),
     deliveredAt: v.number(),
-  }).index("by_event", ["eventId"]),
+  })
+    .index("by_event", ["eventId"])
+    .index("by_deliveredAt", ["deliveredAt"]),
 
   automationEvents: defineTable({
     eventId: v.string(),
@@ -117,7 +120,10 @@ export default defineSchema({
     eventId: v.string(),
     kind: v.string(),
     receivedAt: v.number(),
-  }).index("by_event", ["eventId"]),
+  })
+    .index("by_event", ["eventId"])
+    .index("by_receivedAt", ["receivedAt"])
+    .index("by_kind_and_receivedAt", ["kind", "receivedAt"]),
 
   incidents: defineTable({
     workflow: v.string(),
@@ -127,7 +133,8 @@ export default defineSchema({
     resolvedAt: v.optional(v.number()),
   })
     .index("by_workflow", ["workflow"])
-    .index("by_event", ["eventId"]),
+    .index("by_event", ["eventId"])
+    .index("by_createdAt", ["createdAt"]),
 
   auditLog: defineTable({
     actorId: v.id("users"),
