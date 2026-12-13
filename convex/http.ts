@@ -51,10 +51,7 @@ http.route({
   path: "/automation/overdue",
   method: "GET",
   handler: httpAction(async (ctx, req) => {
-    const secret = process.env.LENDLOOP_INBOUND_SECRET;
-    if (!secret) return json({ error: "not_configured" }, 500);
-
-    const verified = await verifyRequest(req, secret);
+    const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
@@ -82,10 +79,7 @@ http.route({
   path: "/automation/reminders",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
-    const secret = process.env.LENDLOOP_INBOUND_SECRET;
-    if (!secret) return json({ error: "not_configured" }, 500);
-
-    const verified = await verifyRequest(req, secret);
+    const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
     }
@@ -121,10 +115,7 @@ http.route({
   path: "/automation/notifications",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
-    const secret = process.env.LENDLOOP_INBOUND_SECRET;
-    if (!secret) return json({ error: "not_configured" }, 500);
-
-    const verified = await verifyRequest(req, secret);
+    const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
     }
@@ -154,10 +145,7 @@ http.route({
   path: "/automation/incidents",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
-    const secret = process.env.LENDLOOP_INBOUND_SECRET;
-    if (!secret) return json({ error: "not_configured" }, 500);
-
-    const verified = await verifyRequest(req, secret);
+    const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
     }

@@ -67,10 +67,12 @@ export function isFresh(
 /**
  * Verifies signature, freshness and header shape. Replay protection is the
  * caller's job (it owns the database); see claimWebhookEvent in automation.ts.
+ * Several secrets are accepted so a rotation needs no downtime: callers pass
+ * the current secret first and the previous one second.
  */
 export async function verifyRequest(
   req: Request,
-  secret: string,
+  secrets: readonly string[],
   opts: { nowMs?: number; toleranceSec?: number } = {},
 ): Promise<VerifyResult> {
   const signature = req.headers.get(SIGNATURE_HEADER);
@@ -96,10 +98,13 @@ export async function verifyRequest(
   ) {
     return { ok: false, error: "stale" };
   }
-  if (!(await verifySig(secret, hex, timestampRaw, rawBody))) {
-    return { ok: false, error: "bad_sig" };
+
+  for (const secret of secrets) {
+    if (await verifySig(secret, hex, timestampRaw, rawBody)) {
+      return { ok: true, rawBody, eventId, timestamp };
+    }
   }
-  return { ok: true, rawBody, eventId, timestamp };
+  return { ok: false, error: "bad_sig" };
 }
 
 function stripPrefix(signature: string): string {

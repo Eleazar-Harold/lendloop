@@ -108,7 +108,7 @@ describe("hmac.verifyRequest", () => {
     const signature = await sign(vector.secret, timestamp, vector.rawBody);
     const result = await verifyRequest(
       signedRequest(vector.rawBody, { timestamp, signature: `v1=${signature}` }),
-      vector.secret,
+      [vector.secret],
     );
     expect(result).toMatchObject({ ok: true, rawBody: vector.rawBody });
   });
@@ -116,7 +116,7 @@ describe("hmac.verifyRequest", () => {
   test("rejects a missing header", async () => {
     const result = await verifyRequest(
       signedRequest(vector.rawBody, { omit: "signature" }),
-      vector.secret,
+      [vector.secret],
     );
     expect(result).toEqual({ ok: false, error: "missing_header" });
   });
@@ -124,7 +124,7 @@ describe("hmac.verifyRequest", () => {
   test("rejects a signature that is not hex of the right length", async () => {
     const result = await verifyRequest(
       signedRequest(vector.rawBody, { signature: "v1=not-hex" }),
-      vector.secret,
+      [vector.secret],
     );
     expect(result).toEqual({ ok: false, error: "malformed_signature" });
   });
@@ -134,7 +134,7 @@ describe("hmac.verifyRequest", () => {
     const signature = await sign(vector.secret, timestamp, vector.rawBody);
     const result = await verifyRequest(
       signedRequest(vector.rawBody, { timestamp, signature: `v1=${signature}` }),
-      vector.secret,
+      [vector.secret],
     );
     expect(result).toEqual({ ok: false, error: "stale" });
   });
@@ -144,7 +144,7 @@ describe("hmac.verifyRequest", () => {
     const signature = await sign(vector.secret, timestamp, vector.rawBody);
     const result = await verifyRequest(
       signedRequest(vector.rawBody, { timestamp, signature: `v1=${signature}` }),
-      vector.secret,
+      [vector.secret],
     );
     expect(result).toEqual({ ok: false, error: "stale" });
   });
@@ -154,7 +154,7 @@ describe("hmac.verifyRequest", () => {
     const signature = await sign(vector.secret, timestamp, vector.rawBody);
     const result = await verifyRequest(
       signedRequest(`${vector.rawBody} `, { timestamp, signature: `v1=${signature}` }),
-      vector.secret,
+      [vector.secret],
     );
     expect(result).toEqual({ ok: false, error: "bad_sig" });
   });

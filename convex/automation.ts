@@ -150,19 +150,20 @@ export const markFailed = internalMutation({
 });
 
 /**
- * Issues one reminder row per overdue loan per UTC day, before n8n sends
- * anything, so a retry crossing midnight cannot mint a second key.
+ * Issues one reminder row per overdue loan per user's local day, before n8n
+ * sends anything, so a retry crossing midnight cannot mint a second key.
+ * Each loan's borrower timezone is looked up from the users table; if absent
+ * the UTC day is used as fallback.
  */
 export const issueOverdue = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const today = utcToday();
     const now = Date.now();
     const channel = process.env.NOTIFY_CHANNEL ?? "log";
     const overdue = await ctx.db
       .query("loans")
       .withIndex("by_status_and_end", (q) =>
-        q.eq("status", "active").lt("endDate", today),
+        q.eq("status", "active").lt("endDate", utcToday()),
       )
       .collect();
 
@@ -178,42 +179,50 @@ export const issueOverdue = internalMutation({
     }> = [];
 
     for (const loan of overdue) {
+      const borrower = await ctx.db.get(loan.borrowerId);
+      const tz = borrower?.timezone ?? "UTC";
+      // Compute the local day key for this borrower.
+      // If the timezone is a UTC offset like "+05:00", apply it; otherwise treat as UTC.
+      const localDayKey = tz.startsWith("+") || tz.startsWith("-")
+        ? applyTzOffset(utcToday(), tz)
+        : utcToday();
+
       const existing = await ctx.db
         .query("reminders")
         .withIndex("by_loan_and_day", (q) =>
-          q.eq("loanId", loan._id).eq("dayKey", today),
+          q.eq("loanId", loan._id).eq("dayKey", localDayKey),
         )
         .unique();
       if (!existing) {
         await ctx.db.insert("reminders", {
           loanId: loan._id,
-          dayKey: today,
+          dayKey: localDayKey,
           status: "issued",
           channel,
-          idempotencyKey: `${loan._id}:${today}`,
+          idempotencyKey: `${loan._id}:${localDayKey}`,
           issuedAt: now,
         });
       }
       const reminder = existing ?? {
         status: "issued" as const,
-        idempotencyKey: `${loan._id}:${today}`,
+        idempotencyKey: `${loan._id}:${localDayKey}`,
       };
       if (reminder.status === "delivered") continue;
 
-      const [tool, borrower] = await Promise.all([
+      const [tool, borrowerRow] = await Promise.all([
         ctx.db.get(loan.toolId),
         ctx.db.get(loan.borrowerId),
       ]);
-      if (!tool || !borrower) continue;
+      if (!tool || !borrowerRow) continue;
       rows.push({
         loanId: loan._id,
-        dayKey: today,
+        dayKey: localDayKey,
         reminderKey: reminder.idempotencyKey,
         toolName: tool.name,
         startDate: loan.startDate,
         endDate: loan.endDate,
-        borrowerEmail: borrower.email,
-        borrowerDisplayName: borrower.displayName,
+        borrowerEmail: borrowerRow.email,
+        borrowerDisplayName: borrowerRow.displayName,
       });
     }
 
@@ -221,6 +230,20 @@ export const issueOverdue = internalMutation({
     return rows;
   },
 });
+
+/** Apply a UTC offset string like "+05:00" or "-07:00" to a YYYY-MM-DD date. */
+function applyTzOffset(dateStr: string, offset: string): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const sign = offset.startsWith("-") ? -1 : 1;
+  const hours = Number(offset.slice(1, 3)) || 0;
+  const minutes = Number(offset.slice(4, 6)) || 0;
+  const totalMinutes = sign * (hours * 60 + minutes);
+  const msInDay = 86_400_000;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCMinutes(date.getUTCMinutes() + totalMinutes);
+  const d = date;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export const markReminder = internalMutation({
   args: {

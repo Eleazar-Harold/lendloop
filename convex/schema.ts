@@ -8,6 +8,7 @@ export default defineSchema({
     displayName: v.string(),
     email: v.string(),
     role: v.union(v.literal("user"), v.literal("admin")),
+    timezone: v.optional(v.string()),
     trustedLender: v.boolean(),
     createdAt: v.number(),
   })
