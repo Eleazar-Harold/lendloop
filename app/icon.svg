@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="LendLoop">
+  <rect width="32" height="32" rx="8" fill="#1f4d3a" />
+  <path
+    d="M9 22.5 22.5 9M9 9h13.5v13.5"
+    fill="none"
+    stroke="#f4f1e8"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

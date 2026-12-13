@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# LendLoop is a demo board; there is nothing private to crawl, but sign-in
+# pages add no value to search results.
+Disallow: /dashboard
+Disallow: /admin
