@@ -1,0 +1,17 @@
+# Build context hygiene: never ship the host's node_modules, build output,
+# local secrets or git history into the image.
+node_modules
+.next
+.git
+.github
+coverage
+convex/_generated/dev
+n8n-data
+*.log
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+README.md
+docs
