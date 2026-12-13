@@ -18,7 +18,6 @@ import type * as lib_hmac from "../lib/hmac.js";
 import type * as lib_ids from "../lib/ids.js";
 import type * as lib_log from "../lib/log.js";
 import type * as lib_policy from "../lib/policy.js";
-import type * as lib_statemachine from "../lib/statemachine.js";
 import type * as loans from "../loans.js";
 import type * as seed from "../seed.js";
 import type * as tools from "../tools.js";
@@ -41,7 +40,6 @@ declare const fullApi: ApiFromModules<{
   "lib/ids": typeof lib_ids;
   "lib/log": typeof lib_log;
   "lib/policy": typeof lib_policy;
-  "lib/statemachine": typeof lib_statemachine;
   loans: typeof loans;
   seed: typeof seed;
   tools: typeof tools;

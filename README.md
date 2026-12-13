@@ -233,7 +233,9 @@ pnpm verify:hmac        # vector + shipped Code nodes parity
 pnpm build              # production build
 ```
 
-`pnpm verify` runs the lot. CI runs the same commands on every push and PR.
+`pnpm verify` runs the typecheck, the tests and both verification scripts; CI
+runs the same commands plus the coverage gate and a production build on every
+push and PR.
 
 The integration suite covers the hostile cases the brief calls out: forged
 `ownerId`, stranger editing/deciding, replays, tampered bodies, stale
@@ -255,7 +257,6 @@ app/                    Next.js routes and client components
 convex/                 Schema, functions, HTTP routes, pure modules in lib/
 convex/lib/policy.ts    Single authorization decision point
 convex/lib/hmac.ts      Canonical string, sign, verify, constant-time compare
-convex/lib/statemachine.ts  Legal loan transitions
 n8n/                    Three exported workflows (notify, overdue, error)
 scripts/                Workflow and HMAC verification scripts
 test-vectors/hmac.json  Pinned HMAC vector used by both runtimes
