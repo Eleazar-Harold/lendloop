@@ -1,6 +1,6 @@
 {
   "id": "LendLoopNotify01",
-  "name": "LendLoop — notify on loan events",
+  "name": "LendLoop \u2014 notify on loan events",
   "active": false,
   "nodes": [
     {
@@ -13,21 +13,27 @@
         }
       },
       "id": "b1a1c7d2-0001-4a01-9c01-000000000001",
-      "name": "Webhook — Convex event",
+      "name": "Webhook \u2014 Convex event",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [-220, 300],
+      "position": [
+        -220,
+        300
+      ],
       "webhookId": "lendloop-notify"
     },
     {
       "parameters": {
-        "jsCode": "// Verify HMAC before doing any work. Canonical string is timestamp + \".\" + raw body.\nconst crypto = require('crypto');\nconst item = $input.first().json;\nconst headers = item.headers ?? {};\nconst raw = typeof item.body === 'string' ? item.body : JSON.stringify(item.body ?? '');\nconst signature = String(headers['x-lendloop-signature'] ?? '').replace(/^v1=/, '');\nconst timestamp = String(headers['x-lendloop-timestamp'] ?? '');\nconst headerEventId = String(headers['x-lendloop-event-id'] ?? '');\nconst secret = $env.LENDLOOP_INBOUND_SECRET;\nconst reasons = [];\nif (!secret) reasons.push('no_secret');\nif (!headerEventId) reasons.push('no_event_id');\nif (!/^\\d{1,12}$/.test(timestamp)) reasons.push('bad_timestamp');\nelse if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) reasons.push('stale');\nif (!/^[0-9a-f]{64}$/i.test(signature)) reasons.push('bad_signature_format');\nlet valid = reasons.length === 0;\nif (valid) {\n  const expected = crypto.createHmac('sha256', secret).update(timestamp + '.' + raw).digest('hex');\n  const a = Buffer.from(expected, 'hex');\n  const b = Buffer.from(signature, 'hex');\n  valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n  if (!valid) reasons.push('bad_signature');\n}\nlet payload = {};\ntry {\n  payload = JSON.parse(raw);\n} catch {\n  reasons.push('bad_json');\n  valid = false;\n}\nfor (const field of ['eventId', 'loanId', 'type']) {\n  if (!payload[field]) { reasons.push('missing_' + field); valid = false; }\n}\nreturn [{ json: { valid, reason: reasons.join(','), eventId: headerEventId, rawBody: raw, payload } }];"
+        "jsCode": "// Verify HMAC before doing any work. Canonical string is timestamp + \".\" + raw body.\nconst crypto = require('crypto');\nconst item = $input.first().json;\nconst headers = item.headers ?? {};\nconst raw = typeof item.body === 'string' ? item.body : JSON.stringify(item.body ?? '');\nconst signature = String(headers['x-lendloop-signature'] ?? '').replace(/^v1=/, '');\nconst timestamp = String(headers['x-lendloop-timestamp'] ?? '');\nconst headerEventId = String(headers['x-lendloop-event-id'] ?? '');\nconst secret = $env.LENDLOOP_OUTBOUND_SECRET;\nconst reasons = [];\nif (!secret) reasons.push('no_secret');\nif (!headerEventId) reasons.push('no_event_id');\nif (!/^\\d{1,12}$/.test(timestamp)) reasons.push('bad_timestamp');\nelse if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) reasons.push('stale');\nif (!/^[0-9a-f]{64}$/i.test(signature)) reasons.push('bad_signature_format');\nlet valid = reasons.length === 0;\nif (valid) {\n  const expected = crypto.createHmac('sha256', secret).update(timestamp + '.' + raw).digest('hex');\n  const a = Buffer.from(expected, 'hex');\n  const b = Buffer.from(signature, 'hex');\n  valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n  if (!valid) reasons.push('bad_signature');\n}\nlet payload = {};\ntry {\n  payload = JSON.parse(raw);\n} catch {\n  reasons.push('bad_json');\n  valid = false;\n}\nfor (const field of ['eventId', 'loanId', 'type']) {\n  if (!payload[field]) { reasons.push('missing_' + field); valid = false; }\n}\nreturn [{ json: { valid, reason: reasons.join(','), eventId: headerEventId, rawBody: raw, payload } }];"
       },
       "id": "b1a1c7d2-0002-4a01-9c01-000000000002",
       "name": "Verify HMAC",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [0, 300]
+      "position": [
+        0,
+        300
+      ]
     },
     {
       "parameters": {
@@ -58,7 +64,10 @@
       "name": "Signature valid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [240, 300]
+      "position": [
+        240,
+        300
+      ]
     },
     {
       "parameters": {
@@ -72,7 +81,10 @@
       "name": "Reject 401",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [520, 460]
+      "position": [
+        520,
+        460
+      ]
     },
     {
       "parameters": {
@@ -82,7 +94,10 @@
       "name": "Compose notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [520, 300]
+      "position": [
+        520,
+        300
+      ]
     },
     {
       "parameters": {
@@ -112,7 +127,10 @@
       "name": "Channel is email?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [800, 300]
+      "position": [
+        800,
+        300
+      ]
     },
     {
       "parameters": {
@@ -120,14 +138,17 @@
         "toEmail": "={{ $json.recipientEmail }}",
         "subject": "={{ $json.subject }}",
         "emailFormat": "text",
-        "text": "Hi {{ $json.recipientDisplayName }},\n\n{{ $json.summary }}.\n\n— LendLoop, your neighbourhood tool board",
+        "text": "Hi {{ $json.recipientDisplayName }},\n\n{{ $json.summary }}.\n\n\u2014 LendLoop, your neighbourhood tool board",
         "options": {}
       },
       "id": "b1a1c7d2-0007-4a01-9c01-000000000007",
       "name": "Send email",
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
-      "position": [1080, 200],
+      "position": [
+        1080,
+        200
+      ],
       "credentials": {
         "smtp": {
           "id": "lendloop-smtp",
@@ -143,17 +164,23 @@
       "name": "Log notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1080, 400]
+      "position": [
+        1080,
+        400
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Sign the write-back over the exact body string that is POSTed.\nconst crypto = require('crypto');\nconst input = $input.first().json;\nconst body = JSON.stringify({ eventId: input.eventId, loanId: input.loanId, channel: input.channel, summary: input.summary });\nconst timestamp = Math.floor(Date.now() / 1000).toString();\nconst signature = crypto.createHmac('sha256', $env.LENDLOOP_INBOUND_SECRET).update(timestamp + '.' + body).digest('hex');\nreturn [{ json: {\n  url: ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '') + '/automation/notifications',\n  body,\n  headers: {\n    'x-lendloop-timestamp': timestamp,\n    'x-lendloop-event-id': input.eventId,\n    'x-lendloop-signature': 'v1=' + signature,\n  },\n} }];"
+        "jsCode": "// Sign the write-back over the exact body string that is POSTed.\nconst crypto = require('crypto');\nconst input = $input.first().json;\nconst body = JSON.stringify({ eventId: input.eventId, loanId: input.loanId, channel: input.channel, summary: input.summary });\nconst timestamp = Math.floor(Date.now() / 1000).toString();\nconst signature = crypto.createHmac('sha256', $env.LENDLOOP_OUTBOUND_SECRET).update(timestamp + '.' + body).digest('hex');\nreturn [{ json: {\n  url: ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '') + '/automation/notifications',\n  body,\n  headers: {\n    'x-lendloop-timestamp': timestamp,\n    'x-lendloop-event-id': input.eventId,\n    'x-lendloop-signature': 'v1=' + signature,\n  },\n} }];"
       },
       "id": "b1a1c7d2-0009-4a01-9c01-000000000009",
       "name": "Sign write-back",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1360, 300]
+      "position": [
+        1360,
+        300
+      ]
     },
     {
       "parameters": {
@@ -192,7 +219,10 @@
       "name": "Write back to Convex",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1640, 300]
+      "position": [
+        1640,
+        300
+      ]
     },
     {
       "parameters": {
@@ -204,11 +234,14 @@
       "name": "Respond 200",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [1920, 300]
+      "position": [
+        1920,
+        300
+      ]
     }
   ],
   "connections": {
-    "Webhook — Convex event": {
+    "Webhook \u2014 Convex event": {
       "main": [
         [
           {

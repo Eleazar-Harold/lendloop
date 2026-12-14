@@ -40,7 +40,7 @@ const headers = {
   "x-lendloop-event-id": "evt_parity_001",
 };
 const baseItem = { body: vector.rawBody, headers };
-const env = { LENDLOOP_INBOUND_SECRET: vector.secret, NOTIFY_CHANNEL: "log" };
+const env = { LENDLOOP_OUTBOUND_SECRET: vector.secret, NOTIFY_CHANNEL: "log" };
 
 const accepted = runCode(codeOf("Verify HMAC"), baseItem, env, nowMs)[0].json;
 assert.equal(accepted.valid, true, `shipped verifier rejected a valid signature: ${accepted.reason}`);

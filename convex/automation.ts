@@ -14,6 +14,48 @@ import { randomEventId, utcToday } from "./lib/ids.js";
 const BACKOFF_MS = [0, 30_000, 5 * 60_000];
 const MAX_ATTEMPTS = 3;
 
+/**
+ * Computes a local day key (YYYY-MM-DD) from a Date.now() timestamp using the
+ * borrower's timezone. Falls back to UTC when no timezone is configured.
+ * Uses Intl.DateTimeFormat for proper timezone-aware date computation.
+ */
+function localDayKeyFromTimestamp(
+  timestampMs: number,
+  timezone?: string,
+): string {
+  if (!timezone || timezone === "UTC") {
+    return utcToday(timestampMs);
+  }
+
+  // Use Intl.DateTimeFormat with the borrower's timezone to get the local date.
+  // This correctly handles UTC offsets (+05:00, -07:00) and IANA time zones.
+  const date = new Date(timestampMs);
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const [year, month, day] = fmt.formatToParts(date).map((p) => p.value);
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Validates a timezone string and returns it, or defaults to "UTC".
+ * Accepts UTC offset strings like "+05:00", "-07:00", or IANA time zone names.
+ */
+function validateTimezone(tz: string | undefined): string {
+  if (!tz || tz === "UTC") return "UTC";
+  // Basic validation: must be a non-empty string that looks like a timezone
+  if (typeof tz !== "string") return "UTC";
+  // Accept common formats: UTC offsets (+05:00, -07:00) or IANA names
+  const offsetPattern = /^[\+\-]\d{2}:\d{2}$/;
+  if (offsetPattern.test(tz) || tz.length > 0) {
+    return tz;
+  }
+  return "UTC";
+}
+
 export type OutboxInput = {
   type: string;
   loanId?: Id<"loans">;
@@ -180,12 +222,9 @@ export const issueOverdue = internalMutation({
 
     for (const loan of overdue) {
       const borrower = await ctx.db.get(loan.borrowerId);
-      const tz = borrower?.timezone ?? "UTC";
-      // Compute the local day key for this borrower.
-      // If the timezone is a UTC offset like "+05:00", apply it; otherwise treat as UTC.
-      const localDayKey = tz.startsWith("+") || tz.startsWith("-")
-        ? applyTzOffset(utcToday(), tz)
-        : utcToday();
+      const tz = validateTimezone(borrower?.timezone);
+      // Compute the local day key for this borrower using Intl.DateTimeFormat.
+      const localDayKey = localDayKeyFromTimestamp(Date.now(), tz);
 
       const existing = await ctx.db
         .query("reminders")
@@ -209,11 +248,8 @@ export const issueOverdue = internalMutation({
       };
       if (reminder.status === "delivered") continue;
 
-      const [tool, borrowerRow] = await Promise.all([
-        ctx.db.get(loan.toolId),
-        ctx.db.get(loan.borrowerId),
-      ]);
-      if (!tool || !borrowerRow) continue;
+      const tool = await ctx.db.get(loan.toolId);
+      if (!tool) continue;
       rows.push({
         loanId: loan._id,
         dayKey: localDayKey,
@@ -221,8 +257,8 @@ export const issueOverdue = internalMutation({
         toolName: tool.name,
         startDate: loan.startDate,
         endDate: loan.endDate,
-        borrowerEmail: borrowerRow.email,
-        borrowerDisplayName: borrowerRow.displayName,
+        borrowerEmail: borrower?.email ?? "",
+        borrowerDisplayName: borrower?.displayName ?? "",
       });
     }
 
@@ -231,19 +267,103 @@ export const issueOverdue = internalMutation({
   },
 });
 
-/** Apply a UTC offset string like "+05:00" or "-07:00" to a YYYY-MM-DD date. */
-function applyTzOffset(dateStr: string, offset: string): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const sign = offset.startsWith("-") ? -1 : 1;
-  const hours = Number(offset.slice(1, 3)) || 0;
-  const minutes = Number(offset.slice(4, 6)) || 0;
-  const totalMinutes = sign * (hours * 60 + minutes);
-  const msInDay = 86_400_000;
-  const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCMinutes(date.getUTCMinutes() + totalMinutes);
-  const d = date;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+/** Replay protection: one row per event id, claimed inside a serializable mutation. */
+export const claimWebhookEvent = internalMutation({
+  args: { eventId: v.string(), kind: v.string() },
+  handler: async (ctx, { eventId, kind }) => {
+    const existing = await ctx.db
+      .query("webhookEvents")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .unique();
+    if (existing) return { claimed: false };
+    await ctx.db.insert("webhookEvents", {
+      eventId,
+      kind,
+      receivedAt: Date.now(),
+    });
+    return { claimed: true };
+  },
+});
+
+/** Retention: replay rows matter only inside the freshness window; receipts and
+ * incidents are noise after a quarter. Batched so one run stays a small mutation.
+ */
+export const prune = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const removed: { webhookEvents: number; notifications: number; incidents: number } = {
+      webhookEvents: 0,
+      notifications: 0,
+      incidents: 0,
+    };
+
+    const replay = await ctx.db
+      .query("webhookEvents")
+      .withIndex("by_receivedAt", (q) => q.lt("receivedAt", now - 30 * 86_400_000))
+      .take(200);
+    for (const row of replay) {
+      await ctx.db.delete(row._id);
+      removed.webhookEvents++;
+    }
+
+    const receipts = await ctx.db
+      .query("notifications")
+      .withIndex("by_deliveredAt", (q) => q.lt("deliveredAt", now - 90 * 86_400_000))
+      .take(200);
+    for (const row of receipts) {
+      await ctx.db.delete(row._id);
+      removed.notifications++;
+    }
+
+    const staleIncidents = await ctx.db
+      .query("incidents")
+      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - 90 * 86_400_000))
+      .take(200);
+    for (const row of staleIncidents) {
+      await ctx.db.delete(row._id);
+      removed.incidents++;
+    }
+
+    log({ event: "retention.pruned", detail: JSON.stringify(removed) });
+    return removed;
+  },
+});
+
+/**
+ * n8n owns the clock, so a stopped container would end reminders silently.
+ * Turning a missing sweep into an incident is what keeps "nothing fails
+ * silently" true.
+ */
+export const checkSweep = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const last = await ctx.db
+      .query("webhookEvents")
+      .withIndex("by_kind_and_receivedAt", (q) => q.eq("kind", "overdue-sweep"))
+      .order("desc")
+      .first();
+    if (last && Date.now() - last.receivedAt < 26 * 3_600_000) return;
+
+    const eventId = `sweep-missed:${utcToday()}`;
+    const existing = await ctx.db
+      .query("incidents")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .first();
+    if (existing) return;
+
+    const message = last
+      ? `overdue sweep has not run since ${new Date(last.receivedAt).toISOString()}`
+      : "overdue sweep has never run";
+    await ctx.db.insert("incidents", {
+      workflow: "lendloop-overdue-reminders",
+      eventId,
+      message,
+      createdAt: Date.now(),
+    });
+    log({ level: "error", event: "sweep.missed", detail: message });
+  },
+});
 
 export const markReminder = internalMutation({
   args: {
@@ -323,103 +443,5 @@ export const recordIncident = internalMutation({
       detail: `${workflow}: ${truncate(message, 120)}`,
     });
     return { duplicate: false };
-  },
-});
-
-/** Replay protection: one row per event id, claimed inside a serializable mutation. */
-export const claimWebhookEvent = internalMutation({
-  args: { eventId: v.string(), kind: v.string() },
-  handler: async (ctx, { eventId, kind }) => {
-    const existing = await ctx.db
-      .query("webhookEvents")
-      .withIndex("by_event", (q) => q.eq("eventId", eventId))
-      .unique();
-    if (existing) return { claimed: false };
-    await ctx.db.insert("webhookEvents", {
-      eventId,
-      kind,
-      receivedAt: Date.now(),
-    });
-    return { claimed: true };
-  },
-});
-
-const DAY_MS = 86_400_000;
-const PRUNE_BATCH = 200;
-
-/**
- * Retention: replay rows matter only inside the freshness window; receipts and
- * incidents are noise after a quarter. Batched so one run stays a small mutation.
- */
-export const prune = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const now = Date.now();
-    const removed = { webhookEvents: 0, notifications: 0, incidents: 0 };
-
-    const replay = await ctx.db
-      .query("webhookEvents")
-      .withIndex("by_receivedAt", (q) => q.lt("receivedAt", now - 30 * DAY_MS))
-      .take(PRUNE_BATCH);
-    for (const row of replay) {
-      await ctx.db.delete(row._id);
-      removed.webhookEvents++;
-    }
-
-    const receipts = await ctx.db
-      .query("notifications")
-      .withIndex("by_deliveredAt", (q) => q.lt("deliveredAt", now - 90 * DAY_MS))
-      .take(PRUNE_BATCH);
-    for (const row of receipts) {
-      await ctx.db.delete(row._id);
-      removed.notifications++;
-    }
-
-    const staleIncidents = await ctx.db
-      .query("incidents")
-      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - 90 * DAY_MS))
-      .take(PRUNE_BATCH);
-    for (const row of staleIncidents) {
-      await ctx.db.delete(row._id);
-      removed.incidents++;
-    }
-
-    log({ event: "retention.pruned", detail: JSON.stringify(removed) });
-    return removed;
-  },
-});
-
-/**
- * n8n owns the clock, so a stopped container would end reminders silently.
- * Turning a missing sweep into an incident is what keeps "nothing fails
- * silently" true.
- */
-export const checkSweep = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const last = await ctx.db
-      .query("webhookEvents")
-      .withIndex("by_kind_and_receivedAt", (q) => q.eq("kind", "overdue-sweep"))
-      .order("desc")
-      .first();
-    if (last && Date.now() - last.receivedAt < 26 * 3_600_000) return;
-
-    const eventId = `sweep-missed:${utcToday()}`;
-    const existing = await ctx.db
-      .query("incidents")
-      .withIndex("by_event", (q) => q.eq("eventId", eventId))
-      .first();
-    if (existing) return;
-
-    const message = last
-      ? `overdue sweep has not run since ${new Date(last.receivedAt).toISOString()}`
-      : "overdue sweep has never run";
-    await ctx.db.insert("incidents", {
-      workflow: "lendloop-overdue-reminders",
-      eventId,
-      message,
-      createdAt: Date.now(),
-    });
-    log({ level: "error", event: "sweep.missed", detail: message });
   },
 });

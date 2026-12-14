@@ -6,8 +6,6 @@ import { verifyRequest } from "./lib/hmac.js";
 import type { VerifyError } from "./lib/hmac.js";
 import { log } from "./lib/log.js";
 
-const http = httpRouter();
-
 const STATUS_BY_ERROR: Record<VerifyError, number> = {
   missing_header: 401,
   malformed_signature: 401,
@@ -30,6 +28,9 @@ function parseJson<T>(rawBody: string): T | null {
   }
 }
 
+const http = httpRouter();
+
+// Health check
 http.route({
   path: "/health",
   method: "GET",
@@ -56,6 +57,11 @@ http.route({
       log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
     }
+    // Safety net: if no inbound secret was configured, reject with 500.
+    if (!process.env.LENDLOOP_INBOUND_SECRET) {
+      log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
+      return json({ error: "no_secret" }, 500);
+    }
 
     const claim = await ctx.runMutation(internal.automation.claimWebhookEvent, {
       eventId: verified.eventId,
@@ -81,7 +87,13 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
+      log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
+    }
+    // Safety net: if no inbound secret was configured, reject with 500.
+    if (!process.env.LENDLOOP_INBOUND_SECRET) {
+      log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
+      return json({ error: "no_secret" }, 500);
     }
 
     const body = parseJson<{
@@ -117,7 +129,13 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
+      log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
+    }
+    // Safety net: if no inbound secret was configured, reject with 500.
+    if (!process.env.LENDLOOP_INBOUND_SECRET) {
+      log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
+      return json({ error: "no_secret" }, 500);
     }
 
     const body = parseJson<{
@@ -147,9 +165,9 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
+      log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
     }
-
     // Validate before claiming: a malformed signed body must not burn the event id,
     // otherwise the retry with the fixed payload is refused as a replay.
     const body = parseJson<{ workflow?: string; message?: string }>(

@@ -10,6 +10,7 @@ assert.ok(files.length >= 3, `expected 3 workflows, found ${files.length}`);
 
 const ERROR_WORKFLOW_ID = "LendLoopError01";
 const ALLOWED_ENV = new Set([
+  "LENDLOOP_OUTBOUND_SECRET",
   "LENDLOOP_INBOUND_SECRET",
   "LENDLOOP_CONVEX_SITE_URL",
   "NOTIFY_CHANNEL",
