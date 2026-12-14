@@ -19,3 +19,7 @@ coverage/
 n8n-data/
 *.log
 .clerk/
+
+# Test results and Playwright artifacts
+test-results/
+.playwright/

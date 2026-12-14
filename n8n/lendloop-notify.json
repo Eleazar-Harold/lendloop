@@ -227,7 +227,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, eventId: $json.eventId ?? null }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
         "options": {}
       },
       "id": "b1a1c7d2-0011-4a01-9c01-000000000011",

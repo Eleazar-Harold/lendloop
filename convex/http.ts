@@ -28,6 +28,15 @@ function parseJson<T>(rawBody: string): T | null {
   }
 }
 
+// Fail closed: if inbound secret is not configured, return 500 on every HTTP route.
+function requireInboundSecret(): Response | null {
+  if (!process.env.LENDLOOP_INBOUND_SECRET) {
+    log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
+    return json({ error: "no_secret" }, 500);
+  }
+  return null;
+}
+
 const http = httpRouter();
 
 // Health check
@@ -52,15 +61,13 @@ http.route({
   path: "/automation/overdue",
   method: "GET",
   handler: httpAction(async (ctx, req) => {
+    const secretCheck = requireInboundSecret();
+    if (secretCheck) return secretCheck;
+
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
-    }
-    // Safety net: if no inbound secret was configured, reject with 500.
-    if (!process.env.LENDLOOP_INBOUND_SECRET) {
-      log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
-      return json({ error: "no_secret" }, 500);
     }
 
     const claim = await ctx.runMutation(internal.automation.claimWebhookEvent, {
@@ -85,15 +92,13 @@ http.route({
   path: "/automation/reminders",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
+    const secretCheck = requireInboundSecret();
+    if (secretCheck) return secretCheck;
+
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
-    }
-    // Safety net: if no inbound secret was configured, reject with 500.
-    if (!process.env.LENDLOOP_INBOUND_SECRET) {
-      log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
-      return json({ error: "no_secret" }, 500);
     }
 
     const body = parseJson<{
@@ -127,15 +132,13 @@ http.route({
   path: "/automation/notifications",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
+    const secretCheck = requireInboundSecret();
+    if (secretCheck) return secretCheck;
+
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
-    }
-    // Safety net: if no inbound secret was configured, reject with 500.
-    if (!process.env.LENDLOOP_INBOUND_SECRET) {
-      log({ level: "error", event: "http.no_inbound_secret", detail: "LENDLOOP_INBOUND_SECRET not configured" });
-      return json({ error: "no_secret" }, 500);
     }
 
     const body = parseJson<{
@@ -163,11 +166,15 @@ http.route({
   path: "/automation/incidents",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
+    const secretCheck = requireInboundSecret();
+    if (secretCheck) return secretCheck;
+
     const verified = await verifyRequest(req, [process.env.LENDLOOP_INBOUND_SECRET!]);
     if (!verified.ok) {
       log({ level: "warn", event: "http.rejected", detail: verified.error });
       return json({ error: verified.error }, STATUS_BY_ERROR[verified.error]);
     }
+
     // Validate before claiming: a malformed signed body must not burn the event id,
     // otherwise the retry with the fixed payload is refused as a replay.
     const body = parseJson<{ workflow?: string; message?: string }>(
