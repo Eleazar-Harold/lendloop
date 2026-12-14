@@ -1,3 +1,7 @@
+"use client"
+// @jsxRuntime classic
+// @jsx jsx
+
 import { SignIn } from "@clerk/nextjs";
 import { Suspense } from "react";
 import { useEffect, useState } from "react";
